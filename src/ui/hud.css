@@ -1058,3 +1058,5 @@ html.cvd .logPanel li.good span { color: #1f6fa0; }
 /* The portrait stands on the sheet's bottom edge. */
 .cmdModal .dossier .cmdPic { margin-bottom: -16px; }
 .cmdModal .dossier .cmdPic img { max-height: 376px; }
+#boot .bootIn h1 img { display: block; width: min(560px, 70vw); margin: 0 auto 8px; opacity: 0; transition: opacity .5s; filter: drop-shadow(0 10px 20px rgba(0, 0, 0, .6)); }
+#boot .bootIn h1 img.in { opacity: 1; }

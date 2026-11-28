@@ -4,12 +4,12 @@ import { loadPropModels, loadShipModels } from '../render/ships';
 
 const CARDS = ['fire', 'sail', 'turn', 'broadside', 'chain', 'spy', 'spyglass', 'longglass', 'fireship', 'fog', 'shipwright', 'winds', 'current', 'pact', 'kraken',
   'squall', 'gale', 'sound', 'double', 'bindLater', 'bindSooner', 'escort', 'reckoning'];
-const PICTURES = [...CARDS.map((n) => `/ui/cards/${n}.webp`), '/ui/card.webp', '/ui/card_kraken.webp', '/ui/ap_seal.webp'];
+const PICTURES = [...CARDS.map((n) => `/ui/cards/${n}.webp`), '/ui/card.webp', '/ui/card_kraken.webp', '/ui/ap_seal.webp', '/ui/home_bg.webp'];
 
 export function boot(): Promise<void> {
   const veil = document.body.appendChild(document.createElement('div'));
   veil.id = 'boot';
-  veil.innerHTML = `<div class="bootIn"><h1>The Sunken Covenant</h1><div class="bar"><i></i></div><p>Weighing anchor…</p></div>`;
+  veil.innerHTML = `<div class="bootIn"><h1><img src="/ui/home_logo.webp" alt="The Sunken Covenant" onload="this.classList.add('in')"></h1><div class="bar"><i></i></div><p>Weighing anchor…</p></div>`;
   const bar = veil.querySelector<HTMLElement>('.bar i')!;
   const picture = (src: string) => new Promise<void>((ok) => { const i = new Image(); i.onload = i.onerror = () => ok(); i.src = src; });
   const jobs: Promise<unknown>[] = [loadShipModels(), loadPropModels(), document.fonts?.ready ?? Promise.resolve(), ...PICTURES.map(picture)];

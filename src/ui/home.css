@@ -2,20 +2,18 @@
 #lobby.home { display: block; padding: 0; overflow: hidden auto; background: #0b0906; }
 #lobby.home .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* The key art fills the screen, drifting very slowly; the sea at its foot darkens into the dock. */
+/* The painting fills the whole screen, drifting very slowly; the sea at its foot darkens a little under the dock. */
 #lobby.home .hero { position: fixed; inset: 0; overflow: hidden; }
-/* Behind, the same art blurred and dimmed fills any width; in front, the art sized so that its title always clears
-   the dock (the title ends about two thirds down the picture). */
-#lobby.home .hero::before { content: ''; position: absolute; inset: -40px; background: #0b0906 url('/ui/home_hero_small.webp') center top / cover no-repeat; filter: blur(18px) brightness(.55) saturate(.8); }
-#lobby.home .hero .art { position: absolute; inset: 0; background: url('/ui/home_hero.webp') center top no-repeat;
-  background-size: auto min(max(100vh, 56.3vw), calc((100vh - 300px) / .66));
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
-  animation: heroDrift 40s ease-in-out infinite alternate; transform-origin: 50% 30%; }
-@media (min-aspect-ratio: 1/1) and (max-aspect-ratio: 1000/1) { #lobby.home .hero .art { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 calc(50% - min(max(100vh, 56.3vw), calc((100vh - 300px) / .66)) * .85), #000 calc(50% + min(max(100vh, 56.3vw), calc((100vh - 300px) / .66)) * .85), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 calc(50% - min(max(100vh, 56.3vw), calc((100vh - 300px) / .66)) * .85), #000 calc(50% + min(max(100vh, 56.3vw), calc((100vh - 300px) / .66)) * .85), transparent 100%); } }
+#lobby.home .hero .art { position: absolute; inset: 0; background: #0b0906 url('/ui/home_bg.webp') center 40% / cover no-repeat;
+  animation: heroDrift 40s ease-in-out infinite alternate; transform-origin: 50% 40%; }
 #lobby.home .hero::after { content: ''; position: absolute; inset: 0;
-  background: radial-gradient(ellipse 120% 90% at 50% 30%, transparent 55%, rgba(8, 6, 4, .55) 100%),
-    linear-gradient(180deg, transparent 52%, rgba(10, 8, 5, .72) 72%, rgba(10, 8, 5, .94) 88%, #0b0906 100%); }
-@keyframes heroDrift { from { transform: scale(1) translateY(0); } to { transform: scale(1.045) translateY(-1%); } }
+  background: radial-gradient(ellipse 130% 100% at 50% 35%, transparent 60%, rgba(8, 6, 4, .5) 100%),
+    linear-gradient(180deg, rgba(8, 6, 4, .25) 0, transparent 14%, transparent 58%, rgba(10, 8, 5, .55) 80%, rgba(10, 8, 5, .85) 100%); }
+@keyframes heroDrift { from { transform: scale(1); } to { transform: scale(1.04); } }
+/* The logo sits in the calm sky between the corner plates and the dock, as large as that space allows. */
+#lobby.home .logoBox { position: absolute; z-index: 1; left: 50%; top: 64px; bottom: 286px; width: min(1100px, 70vw); transform: translateX(-50%); display: grid; place-items: center; pointer-events: none; }
+#lobby.home .logoBox img { max-width: 100%; max-height: 100%; filter: drop-shadow(0 14px 24px rgba(0, 0, 0, .6)); animation: logoIn 1.1s cubic-bezier(.2, .8, .3, 1) backwards; }
+@keyframes logoIn { from { opacity: 0; transform: translateY(-14px) scale(.97); } }
 
 /* The dock: three steps in a single band of dark, brass-trimmed glass over the waves. */
 #lobby.home .dock { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); width: min(1180px, calc(100vw - 48px)); z-index: 2; animation: dockIn .8s cubic-bezier(.2, .8, .3, 1) .15s backwards; }
@@ -100,10 +98,11 @@
 
 /* Narrow or short screens: the steps stack under the art and the page scrolls. */
 @media (max-width: 1000px), (max-height: 620px) {
-  #lobby.home .dock { position: relative; left: auto; bottom: auto; transform: none; margin: 46vh auto 0; animation: none; }
+  #lobby.home .dock { position: relative; left: auto; bottom: auto; transform: none; margin: 40vh auto 0; animation: none; }
+  #lobby.home .logoBox { bottom: auto; height: calc(40vh - 80px); }
   #lobby.home .steps { grid-template-columns: 1fr; gap: 16px; }
   #lobby.home .step + .step { border-left: 0; border-top: 1px solid rgba(176, 141, 60, .3); padding-top: 14px; }
   #lobby.home .hFoot { position: relative; bottom: auto; margin: 18px 0 20px; }
 }
-@media (prefers-reduced-motion: reduce) { #lobby.home .hero .art, #lobby.home .dock, #lobby.home .sail::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #lobby.home .logoBox img, #lobby.home .hero .art, #lobby.home .dock, #lobby.home .sail::after { animation: none; } }
 #lobby.home #code::placeholder { letter-spacing: .12em; font-size: 13px; }

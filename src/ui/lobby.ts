@@ -22,7 +22,7 @@ export class Lobby {
     this.root.classList.add('home');
     this.root.innerHTML = `
       <div class="hero" aria-hidden="true"><div class="art"></div></div>
-      <h1 class="vh">The Sunken Covenant</h1>
+      <h1 class="logoBox"><img src="/ui/home_logo.webp" alt="The Sunken Covenant — a naval strategy game" draggable="false"></h1>
       <div class="langPick" role="radiogroup" aria-label="Language" translate="no"><button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button></div>
       <div class="dock">
         <div class="steps">
