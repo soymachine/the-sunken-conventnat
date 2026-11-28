@@ -1139,3 +1139,6 @@ html.cvd .logPanel li.good span { color: #1f6fa0; }
 .cmdModal .cardTip b { display: block; font: 700 12px var(--label); letter-spacing: .12em; text-transform: uppercase; color: var(--wax); }
 .cmdModal .cardTip .cost { display: block; font: 600 10px var(--label); letter-spacing: .1em; text-transform: uppercase; color: #6b5233; margin: 2px 0 6px; }
 .cmdModal .cardTip p { margin: 0; }
+/* The portrait stands on the sheet's bottom edge. */
+.cmdModal .dossier .cmdPic { margin-bottom: -16px; }
+.cmdModal .dossier .cmdPic img { max-height: 376px; }
