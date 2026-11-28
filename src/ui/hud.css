@@ -1113,3 +1113,29 @@ html.cvd .logPanel li.good span { color: #1f6fa0; }
   color: var(--ink); background: rgba(255, 250, 232, .22); border: 1px solid rgba(13, 11, 8, .28); border-radius: 3px; box-shadow: none; filter: none; }
 .menu .plaque.howRow:hover { border-color: rgba(13, 11, 8, .6); background: rgba(122, 84, 30, .1); color: var(--wax); filter: none; }
 .cmdModal .dossier .motto.quoted::before { content: '“'; } .cmdModal .dossier .motto.quoted::after { content: '”'; }
+
+/* The commander's sheet keeps one height whoever is chosen, and shows the cards they bring and forbid. */
+.cmdModal .dossier { height: 425px; min-height: 0; box-sizing: border-box; overflow: hidden; padding: 16px 22px; }
+.cmdModal .dossier .cmdPic img { max-height: 360px; }
+.cmdModal .dossier .sheet { display: flex; flex-direction: column; min-height: 0; }
+.cmdModal .dossier .motto { margin-bottom: 8px; }
+.cmdModal .dossier .head { margin: 8px 0 5px; }
+.cmdModal .dossier li { margin-bottom: 4px; font-size: 14.5px; line-height: 1.35; }
+.cmdModal .dossier .deck { display: flex; gap: 26px; margin-top: auto; padding-top: 6px; }
+.cmdModal .dossier .deck > div > div { display: flex; gap: 8px; }
+.cmdModal .dossier .deck .head { margin-top: 0; }
+.cmdModal .mcard { position: relative; display: block; width: 56px; cursor: help; outline: none; }
+.cmdModal .mcard .art { display: block; width: 56px; height: 78px; border-radius: 4px; background: #2a1f12 center / cover no-repeat; border: 1.5px solid #6b5233; box-shadow: 0 2px 4px rgba(40, 26, 10, .35); transition: transform .15s; }
+.cmdModal .mcard:hover .art, .cmdModal .mcard:focus-visible .art { transform: translateY(-3px); border-color: var(--wax); }
+.cmdModal .mcard .nm { display: block; margin-top: 3px; font: 700 8px/1.15 var(--label); letter-spacing: .04em; text-transform: uppercase; text-align: center; color: #3a2a18; }
+.cmdModal .mcard .ap { position: absolute; top: -5px; right: -5px; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; font: 700 9.5px var(--label); font-style: normal; color: #f3e6c4; background: radial-gradient(circle at 35% 30%, #c0563c, var(--wax) 60%, #4a160c); box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+.cmdModal .mcard.lost .art { filter: grayscale(1) brightness(.85); }
+.cmdModal .mcard.lost::after { content: '✕'; position: absolute; left: 0; top: 0; width: 56px; height: 78px; display: grid; place-items: center; font: 700 40px/1 var(--label); color: rgba(140, 47, 27, .85); text-shadow: 0 0 6px rgba(255, 250, 232, .7); pointer-events: none; }
+.cmdModal .mcard .note { position: absolute; left: 50%; top: 28px; transform: translateX(-50%) rotate(-8deg); padding: 1px 5px; font: 700 11px var(--label); font-style: normal; color: #f3e6c4; background: var(--wax); border-radius: 2px; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+.cmdModal .cardRef { color: var(--wax); border-bottom: 1px dotted var(--wax); cursor: help; outline: none; }
+.cmdModal .cardRef:hover, .cmdModal .cardRef:focus-visible { background: rgba(140, 47, 27, .08); }
+.cmdModal .cardTip { position: fixed; z-index: 90; width: 280px; transform: translateY(-100%); padding: 10px 14px 12px; pointer-events: none; text-align: left;
+  background: #f3e6c4; color: var(--ink); border: 1px solid #6b5233; border-radius: 3px; box-shadow: 0 8px 22px rgba(0, 0, 0, .45); font-size: 14px; line-height: 1.35; }
+.cmdModal .cardTip b { display: block; font: 700 12px var(--label); letter-spacing: .12em; text-transform: uppercase; color: var(--wax); }
+.cmdModal .cardTip .cost { display: block; font: 600 10px var(--label); letter-spacing: .1em; text-transform: uppercase; color: #6b5233; margin: 2px 0 6px; }
+.cmdModal .cardTip p { margin: 0; }

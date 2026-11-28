@@ -62,6 +62,34 @@ const TOOL_HELP: Record<string, { ship?: string; text: string }> = {
   kraken: { text: 'Break three covenant seals and wake the Kraken under a 3×3 patch of enemy water. It strikes now and again on their next turn, and the ships it finds cannot move meanwhile.' },
 };
 
+/** The cards a commander brings or forbids, for the commander's sheet: name, cost in AP, and what it does. */
+const CMD_CARDS: Record<string, { name: string; ap: number; text: string }> = {
+  bindLater: { name: 'Hold the Tide', ap: 0, text: "The maelstrom's next ring comes two rounds later." },
+  bindSooner: { name: 'Hasten the Tide', ap: 0, text: "The maelstrom's next ring comes a round sooner." },
+  squall: { name: 'Squall', ap: 1, text: 'The enemy fleet is driven a square by the wind: a ship that cannot move is dashed and takes a hit. Their next glass on your waters sees only spray.' },
+  gale: { name: 'Call the Wind', ap: 1, text: 'Choose which way the wind blows this round.' },
+  sound: { name: 'Soundings', ap: 0, text: 'Click a square of enemy water: you learn whether any ship lies on its row (press R for its column).' },
+  double: { name: 'Double-Shotted', ap: 2, text: 'Fire at a square; if it hits, the ball flies on and strikes the next square too.' },
+  kraken: { name: 'Summon the Kraken', ap: 3, text: TOOL_HELP.kraken.text },
+  pact: { name: 'Blood Pact', ap: 1, text: TOOL_HELP.pact.text },
+  ...Object.fromEntries((['current', 'winds', 'spyglass', 'longglass'] as const).map((k) => [k, { name: ITEMS[k].name, ap: ITEMS[k].ap, text: ITEM_HELP[k] }])),
+};
+/** Per commander: the cards gained, and those lost (or, with a note, made dearer). */
+const CMD_DECK: Record<Cmd, { gain: string[]; lose: { id: string; note?: string }[] }> = {
+  tidewarden: { gain: ['bindLater', 'bindSooner'], lose: [{ id: 'current' }] },
+  stormcaller: { gain: ['squall', 'gale'], lose: [{ id: 'winds' }] },
+  spymaster: { gain: ['sound'], lose: [{ id: 'spyglass', note: '+10' }, { id: 'longglass', note: '+10' }] },
+  gunmaster: { gain: ['double'], lose: [{ id: 'longglass' }] },
+  deepspeaker: { gain: ['kraken'], lose: [{ id: 'pact' }] },
+};
+/** Card names as the commanders' texts mention them (English, Spanish), to make them hoverable. */
+const CARD_MENTIONS: [string, string, string][] = [
+  ['Bind the Tide', 'Atar la marea', 'bindLater'], ['Squall', 'Turbonada', 'squall'], ['Call the Wind', 'Llamar al viento', 'gale'],
+  ['Soundings', 'Sondeo', 'sound'], ['Double-Shotted', 'Doble carga', 'double'], ['Sea Current', 'Corriente marina', 'current'],
+  ['Trade Winds', 'Vientos alisios', 'winds'], ['Long Glass', 'anteojo', 'longglass'], ['spyglass', 'catalejo', 'spyglass'],
+  ['Blood Pact', 'Pacto de sangre', 'pact'], ['Kraken', 'Kraken', 'kraken'],
+];
+
 function svg<K extends keyof SVGElementTagNameMap>(p: Element, tag: K, a: Record<string, string | number>, text?: string) {
   const e = document.createElementNS(NS, tag);
   for (const k in a) e.setAttribute(k, String(a[k]));
@@ -571,17 +599,61 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
           <ul class="plus">${i ? `<li>${esc(i.power)}</li>${i.passive ? `<li>${esc(i.passive)}</li>` : ''}` : '<li>Nothing to learn: every card and item is open to you.</li>'}</ul>
           <p class="head minus">Weaknesses</p>
           <ul class="minus">${i ? `<li>${esc(i.drawback)}</li>` : '<li>No power of your own to turn the battle.</li>'}</ul>
+          ${k ? `<div class="deck">
+            <div class="gain"><p class="head plus">Cards gained</p><div>${CMD_DECK[k].gain.map((id) => miniCard(id, false)).join('')}</div></div>
+            <div class="lose"><p class="head minus">Cards lost</p><div>${CMD_DECK[k].lose.map((l) => miniCard(l.id, true, l.note)).join('')}</div></div>
+          </div>` : ''}
         </div>`;
+      // Once the page has its words in the player's language, the cards they name answer to the pointer too.
+      requestAnimationFrame(() => markMentions(box.querySelector('.cmdHelp .sheet')));
     };
+    const miniCard = (id: string, lost: boolean, note?: string) => {
+      const c = CMD_CARDS[id], dearer = !!note;
+      return `<span class="mcard${lost && !dearer ? ' lost' : ''}${dearer ? ' dearer' : ''}" data-card="${id}" tabindex="0"><span class="art" style="background-image:url(/ui/cards/${id}.webp)"></span><span class="nm">${esc(c.name)}</span>${note ? `<i class="note">${note}</i>` : ''}<i class="ap">${c.ap}</i></span>`;
+    };
+    const markMentions = (root: Element | null) => {
+      if (!root) return;
+      const es = getLang() === 'es';
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes: Text[] = [];
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.parentElement?.closest('li')) nodes.push(n as Text);
+      for (const node of nodes) {
+        const text = node.nodeValue ?? '';
+        let best: { at: number; len: number; id: string } | null = null;
+        for (const [en, sp, id] of CARD_MENTIONS) {
+          const word = es ? sp : en, at = text.toLowerCase().indexOf(word.toLowerCase());
+          if (at >= 0 && (!best || at < best.at)) best = { at, len: word.length, id };
+        }
+        if (!best) continue;
+        // Split the text around the first mention (and look again in what follows).
+        const after = node.splitText(best.at), rest = after.splitText(best.len);
+        const span = document.createElement('span');
+        span.className = 'cardRef'; span.dataset.card = best.id; span.tabIndex = 0; span.setAttribute('translate', 'no');
+        after.replaceWith(span); span.append(after);
+        nodes.push(rest);
+      }
+    };
+    // A card's tooltip, for the small cards and the names in the text alike.
+    const tip = box.appendChild(document.createElement('div'));
+    tip.className = 'cardTip'; tip.hidden = true;
+    const showTip = (el: HTMLElement) => {
+      const c = CMD_CARDS[el.dataset.card!];
+      if (!c) return;
+      tip.innerHTML = `<b>${esc(c.name)}</b><span class="cost">${c.ap} AP</span><p>${esc(c.text)}</p>`;
+      tip.hidden = false;
+      const r = el.getBoundingClientRect(), card = box.querySelector('.card')!.getBoundingClientRect();
+      tip.style.left = Math.min(card.right - 300, Math.max(card.left + 10, r.left + r.width / 2 - 140)) + 'px';
+      tip.style.top = r.top - 10 + 'px';
+    };
+    box.addEventListener('pointerover', (e) => { const el = (e.target as HTMLElement).closest<HTMLElement>('[data-card]'); if (el) showTip(el); });
+    box.addEventListener('pointerout', (e) => { if ((e.target as HTMLElement).closest('[data-card]')) tip.hidden = true; });
+    box.addEventListener('focusin', (e) => { const el = (e.target as HTMLElement).closest<HTMLElement>('[data-card]'); if (el) showTip(el); });
+    box.addEventListener('focusout', () => { tip.hidden = true; });
     const paint = () => box.querySelectorAll<HTMLElement>('.cmd').forEach((b) => { const on = (b.dataset.cmd || null) === pick; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
     box.querySelectorAll<HTMLButtonElement>('.cmd').forEach((b) => {
       const k = (b.dataset.cmd || null) as Cmd | null;
       b.onclick = () => { pick = k; paint(); help(pick); };
       b.onpointerenter = () => help(k); b.onpointerleave = () => help(pick);
     });
-    // Keep the sheet one height whichever commander is described: as tall as the longest description.
-    const helpEl = box.querySelector<HTMLElement>('.cmdHelp')!;
-    helpEl.style.minHeight = Math.max(...[null, ...CMDS].map((k) => { help(k); return helpEl.offsetHeight; })) + 'px';
     paint(); help(pick);
     return new Promise((done) => {
       box.querySelector<HTMLElement>('[data-act=ok]')!.onclick = () => {

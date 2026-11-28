@@ -19,6 +19,11 @@ const EXACT: Record<string, string> = {
   // Choosing a commander
   Strengths: 'Puntos fuertes', Weaknesses: 'Debilidades', 'No commander': 'Sin comandante', 'Plain Classic, as it has always been played.': 'La partida de siempre, sin poderes.',
   'Nothing to learn: every card and item is open to you.': 'Nada que aprender: todas las cartas y objetos están a tu alcance.', 'No power of your own to turn the battle.': 'Ningún poder propio para darle la vuelta a la batalla.',
+  "The maelstrom's next ring comes two rounds later.": 'El próximo anillo del Maelstrom llega dos rondas más tarde.', "The maelstrom's next ring comes a round sooner.": 'El próximo anillo del Maelstrom llega una ronda antes.',
+  'Cards gained': 'Cartas que gana', 'Cards lost': 'Cartas que pierde',
+  'The enemy fleet is driven a square by the wind: a ship that cannot move is dashed and takes a hit. Their next glass on your waters sees only spray.': 'El viento empuja una casilla a la flota enemiga: el barco que no puede moverse choca y recibe un impacto. Su próximo catalejo sobre tus aguas solo ve espuma.',
+  'Choose which way the wind blows this round.': 'Elige hacia dónde sopla el viento esta ronda.',
+  'Fire at a square; if it hits, the ball flies on and strikes the next square too.': 'Dispara a una casilla; si impacta, la bala sigue volando y golpea también la casilla siguiente.',
   // Quitting a battle
   Quit: 'Salir', 'Leave this battle and go back to port': 'Abandona esta batalla y vuelve a puerto', 'Leave this battle?': '¿Abandonar la batalla?',
   'The battle counts as lost and you go back to port. Online, your rival wins at once.': 'La batalla cuenta como perdida y vuelves a puerto. Online, tu rival gana al momento.',
