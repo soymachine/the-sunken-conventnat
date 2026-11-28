@@ -3,8 +3,8 @@
 /** Squares along each side of a chart: 16 in the Classic battle, 10 in Blitz. Set by `useBoard` as a battle begins. */
 export let N = 16;
 export const AP_PER_TURN = 3;
-/** Scans and fog banks cover a square of this radius around their centre (2 → 5×5). */
-export const ZONE = 2;
+/** Scans and fog banks cover a square of this radius around their centre (2 → 5×5; 1 → 3×3 in Blitz). */
+export let ZONE = 2;
 
 export type Dir = 'h' | 'v';
 export type Rnd = () => number;
@@ -31,6 +31,7 @@ export const BLITZ_FLEET = [pick('frigate'), pick('ironclad'), pick('schooner'),
 /** Set the chart's size and the fleet for a battle: Blitz plays on 10×10 with four ships, the rest on 16×16. */
 export function useBoard(blitz: boolean) {
   N = blitz ? 10 : 16;
+  ZONE = blitz ? 1 : 2;
   MAELSTROM_ROUND = blitz ? 12 : 20;
   MAELSTROM_MAX_RING = (N - 6) / 2;
   FLEETS.classic = blitz ? BLITZ_FLEET : FLEET;

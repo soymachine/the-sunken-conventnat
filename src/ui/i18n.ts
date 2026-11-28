@@ -2,7 +2,10 @@
 // label for its Spanish before the frame is painted (mutation observers run before rendering), so nothing ever
 // flickers. Switching back restores the English it replaced. Players' own words (names, bottle notes) are left
 // alone: mark such elements with translate="no".
+import { ZONE } from '../game/rules';
 export type Lang = 'en' | 'es';
+/** The texts speak of 5×5 glasses and fog banks; Blitz's are 3×3. */
+const sized = (s: string) => (ZONE === 2 || !s.includes('5×5') ? s : s.split('5×5').join(`${2 * ZONE + 1}×${2 * ZONE + 1}`));
 
 const DIR: Record<string, string> = { east: 'este', south: 'sur', west: 'oeste', north: 'norte' };
 const SHIPS: Record<string, string> = {
@@ -13,6 +16,14 @@ const ship = (s: string) => SHIPS[s] ?? s;
 const the = (s: string) => (/^(Fragata|Goleta)/.test(ship(s)) ? 'la ' : 'el ') + ship(s);
 
 const EXACT: Record<string, string> = {
+  // Choosing a commander
+  Strengths: 'Puntos fuertes', Weaknesses: 'Debilidades', 'No commander': 'Sin comandante', 'Plain Classic, as it has always been played.': 'La partida de siempre, sin poderes.',
+  'Nothing to learn: every card and item is open to you.': 'Nada que aprender: todas las cartas y objetos están a tu alcance.', 'No power of your own to turn the battle.': 'Ningún poder propio para darle la vuelta a la batalla.',
+  // Quitting a battle
+  Quit: 'Salir', 'Leave this battle and go back to port': 'Abandona esta batalla y vuelve a puerto', 'Leave this battle?': '¿Abandonar la batalla?',
+  'The battle counts as lost and you go back to port. Online, your rival wins at once.': 'La batalla cuenta como perdida y vuelves a puerto. Online, tu rival gana al momento.',
+  'Leave the battle': 'Abandonar', 'Keep fighting': 'Seguir luchando',
+  'The enemy captain struck their colours and left the battle.': 'El capitán enemigo arrió su bandera y abandonó la batalla.', 'You struck your colours and left the battle.': 'Arriaste tu bandera y abandonaste la batalla.',
   // Home
   'A competitive multiplayer naval strategy game inspired by the golden age of sailing warfare.': 'Un juego multijugador competitivo de estrategia naval inspirado en la edad de oro de la guerra a vela.',
   "Captain's name": 'Nombre del capitán', 'Sign your name': 'Firma con tu nombre', 'Kind of battle': 'Tipo de batalla',
@@ -317,7 +328,7 @@ function doText(n: Text) {
   const v = n.nodeValue ?? '';
   if (written.get(n) !== v) original.set(n, v); // the game wrote something new
   const src = original.get(n) ?? v, lead = src.match(/^\s*/)![0], tail = src.match(/\s*$/)![0], core = src.trim();
-  const want = lang === 'es' && core ? lead + tr(core) + tail : src;
+  const want = sized(lang === 'es' && core ? lead + tr(core) + tail : src);
   if (want !== v) n.nodeValue = want;
   written.set(n, want);
 }
@@ -328,8 +339,8 @@ function doAttrs(el: Element) {
   for (const a of ATTRS) {
     const v = el.getAttribute(a);
     if (v === null) continue;
-    if (o[a] === undefined || (v !== o[a] && v !== tr(o[a]))) o[a] = v;
-    const want = lang === 'es' ? tr(o[a]) : o[a];
+    if (o[a] === undefined || (v !== o[a] && v !== tr(o[a]) && v !== sized(o[a]) && v !== sized(tr(o[a])))) o[a] = v;
+    const want = sized(lang === 'es' ? tr(o[a]) : o[a]);
     if (want !== v) el.setAttribute(a, want);
   }
   attrOriginal.set(el, o);

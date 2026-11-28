@@ -62,6 +62,8 @@ export type Body =
   | { t: 'winds' }
   | { t: 'order'; text: string; reward: number }
   | { t: 'endTurn' }
+  /** A captain strikes their colours and leaves: the other wins at once. */
+  | { t: 'resign' }
   | { t: 'reveal'; initial: Placement[]; salt: string; acts: Act[]; final: Ship[] };
 export type Msg = Body & { by: 0 | 1 };
 
@@ -144,7 +146,7 @@ export interface Pub {
   /** The last tide, for the log. */
   tide?: { dx: number; dy: number; round: number };
   /** How the battle ended. */
-  reason?: 'fleet' | 'plunder' | 'home' | 'season';
+  reason?: 'fleet' | 'plunder' | 'home' | 'season' | 'resign';
 }
 /** Rounds until the maelstrom swallows its next ring (1 = at the start of the next round), or null once spent or
  *  outside the classic battle. */
@@ -259,6 +261,12 @@ const take = (items: Item[], it: Item) => { const i = items.indexOf(it); if (i >
 /** Apply one message to the public state. Returns false when the message is not legal right now. */
 export function reduce(p: Pub, m: Msg): boolean {
   const mine = p.sides[m.by], foe = (1 - m.by) as 0 | 1;
+  // Striking the colours ends the battle at once, whoever's turn it is, even while the fleets are being placed.
+  if (m.t === 'resign') {
+    if (p.phase === 'over' || (m.by !== 0 && m.by !== 1)) return false;
+    p.phase = 'over'; p.winner = (1 - m.by) as 0 | 1; p.reason = 'resign'; p.pending = false;
+    return true;
+  }
   if (m.t === 'drop') {
     const i = (p.due || []).findIndex((d) => d.id === m.id && d.side === m.by);
     if (i < 0 || !inBoard(m.x, m.y) || p.treasures.some((t) => t.side === m.by && t.x === m.x && t.y === m.y)) return false;
@@ -655,6 +663,9 @@ export class Client {
     this.send({ t: 'attack', src, cells: attackCells(src, x, y, dir).filter(([a, b]) => !inStorm(this.pub, b) && afloat(this.pub, a, b)) });
     return true;
   }
+
+  /** Strike the colours: the battle is lost and over at once (placement or battle). */
+  resign(): boolean { if (this.pub.phase === 'over') return false; this.send({ t: 'resign' }); return true; }
 
   /** Cast a message in a bottle to the other captain (one a turn). */
   note(text: string): boolean {

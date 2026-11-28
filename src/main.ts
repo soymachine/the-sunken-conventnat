@@ -100,6 +100,15 @@ const hud = new Hud({
   rotate: rotateLifted,
   ready: () => { if (!canPlace() || lifted) return; if (!legalPlacement(c.ships)) hud.log('The merchantman must start in the Colony: columns A to C.', 'bad'); else void c.ready(); },
   leave,
+  // Quit a battle under way: strike the colours (the other captain wins at once and the battle is logged as lost),
+  // give the message a moment to go out, then back to port.
+  quit: () => {
+    if (!session) return;
+    if (c.pub.phase === 'over') { leave(); return; }
+    if (tutorial.active) tutorial.stop(false);
+    c.resign();
+    setTimeout(() => { recordBattle(); leave(); }, session.code ? 600 : 0);
+  },
   rematch: () => {
     if (session?.code) { void session.askRematch?.(); return; }
     if (!lastBot) return; const b = lastBot; leave(); void start(new LocalSession(b.mode, 700, Math.random, true), b.name);
@@ -318,15 +327,16 @@ async function drain() {
   autoEnd();
 }
 
-/** Out of action points: the turn ends by itself after a short count, leaving time to buy or to use Trade Winds. */
-const AUTO_END_SECONDS = 4;
+/** Out of action points: the turn passes to the other captain a second after the last action has played out;
+ *  a captain holding Trade Winds (a free extra point) gets a few seconds to play them. */
+const AUTO_END_SECONDS = 1, AUTO_END_WINDS = 4;
 let countdown: ReturnType<typeof setInterval> | undefined;
 function stopCountdown() { if (countdown) { clearInterval(countdown); countdown = undefined; if (session) hud.setHint(HINTS[mode] || ''); } }
 function autoEnd() {
   stopCountdown();
   const spent = () => !!session && c.pub.phase === 'battle' && c.can() && c.pub.ap === 0 && !busy;
   if (!spent()) return;
-  let left = AUTO_END_SECONDS;
+  let left = c.has('winds') && !c.pub.windsUsed ? AUTO_END_WINDS : AUTO_END_SECONDS;
   const tick = () => {
     if (!spent()) { stopCountdown(); return; }
     if (left <= 0) { stopCountdown(); c.endTurn(); return; }
@@ -502,7 +512,7 @@ function refreshHud() {
   if (!session) return;
   // Fall back to plain fire when the chosen tool is spent or its ship is lost.
   const cost: Record<string, number> = { broadside: 2, chain: 2, spy: 1, kraken: 3, pact: 1, ...Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, v.ap])) };
-  const gone = (mode in cost && c.pub.ap < cost[mode]) || (mode === 'pact' && !c.canPact()) || (mode === 'kraken' && c.side.seals < 3) || (mode === 'broadside' && !c.alive('line')) || (mode === 'chain' && !c.alive('frigate')) || (mode === 'spy' && !c.alive('cutter')) || (mode in ITEMS && !c.has(mode as Item));
+  const gone = (mode in cost && c.pub.ap < cost[mode]) || (mode === 'pact' && !c.canPact()) || (mode === 'kraken' && c.side.seals < krakenSeals(c.side)) || (mode === 'broadside' && !c.alive('line')) || (mode === 'chain' && !c.alive('frigate')) || (mode === 'spy' && !c.alive('cutter')) || (mode in ITEMS && !c.has(mode as Item));
   if (gone && c.pub.phase === 'battle') { mode = 'fire'; hud.setHint(HINTS.fire); }
   hud.update(c, mode, foeOnline ? '' : 'lost at sea (disconnected)');
 }
@@ -533,7 +543,8 @@ setInterval(() => {
   const online = !!session?.code;
   if (!session || !c || c.pub.phase !== 'battle' || (!online && tutorial.active)) hud.setClock(null);
   else {
-    if (!online && document.hidden) turnStart += 250;
+    // The glass stops while a shot or a sinking plays out (and, against the machine, while the tab is hidden).
+    if (busy || (!online && document.hidden)) turnStart += 250;
     const total = TURN_SECONDS[session.mode], warn = Math.min(15, Math.round(total / 3));
     const left = Math.max(0, total - (performance.now() - turnStart) / 1000);
     hud.setClock(left, total, c.myTurn, warn);

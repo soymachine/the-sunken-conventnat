@@ -12,4 +12,7 @@ export function setColourBlind(on: boolean) {
   document.documentElement.classList.toggle('cvd', on);
   try { localStorage.setItem('tsc:cvd', on ? '1' : '0'); } catch { /* ignore */ }
 }
-try { if (localStorage.getItem('tsc:cvd') === '1') setColourBlind(true); } catch { /* ignore */ }
+// The option is withdrawn from the settings for now, so a choice kept from before is not applied either.
+/** Set to true to offer the colour-blind option again. */
+export const CVD_OFFERED = false;
+try { if (CVD_OFFERED && localStorage.getItem('tsc:cvd') === '1') setColourBlind(true); } catch { /* ignore */ }

@@ -312,7 +312,7 @@ export class SeaScene {
   private ships = new Map<string, ShipObj>();
   private flames: THREE.Object3D[] = [];
   private embers: THREE.Vector3[] = [];
-  private puffs: { s: THREE.Sprite; base: THREE.Vector3; ph: number }[] = [];
+  private puffs: { s: THREE.Sprite; base: THREE.Vector3; ph: number; dz?: number }[] = [];
   private glints: THREE.Object3D[] = [];
   private ray = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -322,6 +322,9 @@ export class SeaScene {
   private dir = new THREE.Vector3(0, 1, 0.95).normalize();
   private camPos = new THREE.Vector3();
   private shakeAmt = 0;
+  /** The camera's close look at an enemy ship going down: it moves in, holds, and goes back to where the player had
+   *  it. Meanwhile the wheel and the drag do nothing. */
+  private cine: { from: THREE.Vector3; fromZoom: number; at: THREE.Vector3; zoom: number; t0: number; inDur: number; hold: number; outDur: number; done: () => void } | null = null;
   /** A ship's magazine going up: the smoke that hangs after, the wreckage in the air. */
   private blasts: { at: THREE.Vector3; side: Side; t: number; k: number }[] = [];
   private flotsam: { m: THREE.Mesh; t: number; ph: number; v: THREE.Vector3 }[] = [];
@@ -376,11 +379,12 @@ export class SeaScene {
     void loadSinkFx();
     try { if (localStorage.getItem('tsc:style') === 'pixel') this.pixel = new Pixel(this.renderer, this.scene, this.camera); } catch { /* storage unavailable */ }
     addEventListener('resize', () => this.resize());
-    canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.wheel(e); }, { passive: false });
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!this.cine) this.wheel(e); }, { passive: false });
     // Hold the middle button and drag to slide the charts under the camera.
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 1) return;
       e.preventDefault();
+      if (this.cine) return;
       this.pan = this.ground(e);
       canvas.setPointerCapture(e.pointerId);
       canvas.style.cursor = 'grabbing';
@@ -598,6 +602,7 @@ export class SeaScene {
   /** Forget every ship and mark: a new battle is starting. */
   reset() {
     if (this.boardN !== N) this.rebuildBoard();
+    if (this.cine) { const c = this.cine; this.cine = null; this.target.copy(c.from); this.zoom = c.fromZoom; this.place(); c.done(); }
     for (const o of this.ships.values()) this.shipsGroup.remove(o.root);
     this.ships.clear(); this.marks.clear(); this.misc.clear(); this.hl.clear();
     this.blasts.length = 0; this.chunks.length = 0; this.flotsam.length = 0; this.flashAmt = 0; this.hitStop = 0;
@@ -705,6 +710,27 @@ export class SeaScene {
     return null;
   }
 
+  /** Move the camera in on `at` and back again; resolves once the player has their own view back. */
+  private closeUp(at: THREE.Vector3, inDur: number, hold: number): Promise<void> {
+    if (calm || this.cine) return Promise.resolve();
+    this.pan = null; this.canvas.style.cursor = '';
+    const zoom = Math.max(0.35, Math.min(this.zoom, 0.42));
+    return new Promise((done) => {
+      this.cine = { from: this.target.clone(), fromZoom: this.zoom, at: at.clone().setY(0), zoom, t0: this.time, inDur, hold, outDur: 1.1, done };
+    });
+  }
+  private cineFrame(t: number) {
+    const c = this.cine;
+    if (!c) return;
+    const e = (u: number) => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
+    const age = t - c.t0, back = age - c.inDur - c.hold;
+    const k = back > 0 ? 1 - e(back / c.outDur) : e(age / c.inDur);
+    this.target.lerpVectors(c.from, c.at, k);
+    this.zoom = c.fromZoom + (c.zoom - c.fromZoom) * k;
+    this.place();
+    if (back >= c.outDur) { this.target.copy(c.from); this.zoom = c.fromZoom; this.place(); this.cine = null; c.done(); }
+  }
+
   private shake(a: number) { if (!calm) this.shakeAmt = Math.max(this.shakeAmt, a); }
 
   /* ---------- per-frame ---------- */
@@ -778,7 +804,7 @@ export class SeaScene {
     for (const e of this.embers0) this.embers.push(e);
     for (const e of this.embers) this.fx.ember(e, dt);
     this.flames.forEach((f, i) => { f.scale.y = 1 + 0.22 * Math.sin(t * 9 + i * 1.7); });
-    for (const p of this.puffs) { p.s.position.set(p.base.x + 0.5 * Math.sin(t * 0.3 + p.ph), p.base.y + 0.12 * Math.sin(t * 0.5 + p.ph * 2), p.base.z + 0.4 * Math.cos(t * 0.24 + p.ph)); }
+    for (const p of this.puffs) { p.s.position.set(p.base.x + 0.5 * Math.sin(t * 0.3 + p.ph), p.base.y + 0.12 * Math.sin(t * 0.5 + p.ph * 2), p.base.z + (p.dz ?? 0.4) * Math.cos(t * 0.24 + p.ph)); }
     this.glints.forEach((g, i) => {
       const inner = g.userData.inner as THREE.Object3D | undefined;
       if (!inner) return;
@@ -861,6 +887,7 @@ export class SeaScene {
     this.blastFrame(dt, t);
     this.fx.update(dt);
     this.shakeAmt *= Math.exp(-dt * 7);
+    this.cineFrame(t);
     this.camera.position.copy(this.camPos);
     if (this.shakeAmt > 0.002) this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * this.shakeAmt, (Math.random() - 0.5) * this.shakeAmt, 0));
     if (this.pixel) this.pixel.render(); else if (this.post) this.post.render(t); else this.renderer.render(this.scene, this.camera);
@@ -1104,13 +1131,17 @@ export class SeaScene {
     for (const side of ['own', 'enemy'] as Side[]) {
       this.seas[side].setStorm(st ? st.row : null, st?.rows ?? 3);
       this.seas[side].setRing(v.pub.ring, maelstromIn(v.pub) === 1 ? v.pub.ring + 1 : 0);
+      // Low cloud over the front, sized to it: a single row gets a thin band. Seen from above at a slant, a cloud
+      // shows over squares further off than the ones under it, so each is set nearer by its height.
       if (st) for (let i = 0; i < 9; i++) {
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0x241d14, transparent: true, opacity: 0.85, depthWrite: false }));
-        s.scale.set(5, 3.2, 1);
-        const base = new THREE.Vector3(origin[side].x + 0.8 + i * (N - 1.6) / 8, 1.5 + (i % 3) * 0.25, origin[side].z + st.row + (st.rows ?? 3) / 2 + ((i % 2) - 0.5) * 0.3 * (st.rows ?? 3));
+        const rows = st.rows ?? 3, k = 0.45 + 0.55 * Math.min(1, rows / 3);
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0x241d14, transparent: true, opacity: 0.45 + 0.25 * k, depthWrite: false }));
+        s.scale.set(4.2 * k + 0.8, 3.2 * k * Math.min(1, rows / 3 + 0.1), 1);
+        const y = 0.9 + (i % 3) * 0.15 * k;
+        const base = new THREE.Vector3(origin[side].x + 0.8 + i * (N - 1.6) / 8, y, origin[side].z + st.row + rows / 2 + ((i % 2) - 0.5) * 0.3 * rows + y * this.dir.z / this.dir.y);
         s.position.copy(base);
         this.marks.add(s);
-        this.puffs.push({ s, base, ph: i * 2.3 + (side === 'own' ? 0 : 4) });
+        this.puffs.push({ s, base, ph: i * 2.3 + (side === 'own' ? 0 : 4), dz: 0.12 * rows });
       }
     }
     if (v.convoy) {
@@ -1208,7 +1239,8 @@ export class SeaScene {
     if (target.side === 'enemy' && armed.length) {
       // One of the armed ships swings her deck gun onto the target and fires from its muzzle.
       const g = armed[Math.floor(Math.random() * armed.length)];
-      return this.layGun(g, to).then(() => this.fly(g.model.gun!.muzzle.getWorldPosition(new THREE.Vector3()), to, target, outcome, g, doomed)).finally(() => { g.laying = false; });
+      const shot = this.layGun(g, to).then(() => this.fly(g.model.gun!.muzzle.getWorldPosition(new THREE.Vector3()), to, target, outcome, g, doomed)).finally(() => { g.laying = false; });
+      return this.watchSinking(shot, doomed);
     }
     if (target.side === 'enemy' && guns.length) {
       const g = guns[Math.floor(Math.random() * guns.length)];
@@ -1220,7 +1252,16 @@ export class SeaScene {
       const c = cellCenter({ side: 'enemy', x: 2 + Math.random() * (N - 4), y: 2 + Math.random() * (N - 4) });
       from = c.setY(0.6);
     }
-    return this.fly(from, to, target, outcome, undefined, doomed);
+    const shot = this.fly(from, to, target, outcome, undefined, doomed);
+    return target.side === 'enemy' ? this.watchSinking(shot, doomed) : shot;
+  }
+
+  /** The enemy ship this shot sinks is watched close up: the camera moves in while the ball flies, holds on the
+   *  blast and the sinking, then goes back. The shot is done once the view is the player's again. */
+  private watchSinking(shot: Promise<void>, doomed: ShipObj | null): Promise<void> {
+    if (!doomed || doomed.side !== 'enemy') return shot;
+    const look = this.closeUp(doomed.pos, 0.9, 0.9 + BLAST.sinkDelay + SINKING[doomed.kind].dur * 0.75);
+    return Promise.all([shot, look]).then(() => undefined);
   }
 
   /**

@@ -1,7 +1,7 @@
 // Oak-and-brass HUD drawn with DOM + SVG over the 3D canvas.
 import { CMDS, CMD_USES, Client, Cmd, TIDE, GALE_EVERY, SEASON, SPY, krakenSeals, maelstromIn, mayBuy, price, roleOf } from '../game/engine';
 import { CMD_INFO } from './commanders';
-import { colourBlind } from './palette';
+import { CVD_OFFERED, colourBlind } from './palette';
 import { CursorStyle, applyCursors } from './cursors';
 import { Lang, getLang, setLang } from './i18n';
 import { openHowTo } from './howto';
@@ -10,7 +10,7 @@ import { openShipViewer } from './shipViewer';
 import { accountsAvailable } from '../net/account';
 import { installTuner } from './tuner';
 import { ITEMS, ITEM_HELP, ITEM_IDS, Item, MAX_ITEMS } from '../game/powerups';
-import { FLEETS, KRAKEN_SEALS, N, Role, shipCells } from '../game/rules';
+import { FLEETS, N, Role, shipCells } from '../game/rules';
 
 export type Tool = 'broadside' | 'chain' | 'spy' | Item | 'bindLater' | 'bindSooner' | 'squall' | 'gale' | 'sound' | 'double';
 export type Mode = 'fire' | 'sail' | 'turn' | 'power' | 'kraken' | 'pact' | Tool;
@@ -99,6 +99,8 @@ export interface HudHandlers {
   rotate(): void;
   ready(): void;
   leave(): void;
+  /** Quit the battle under way (after asking): it is lost, and the way leads back to port. */
+  quit(): void;
   /** Against the machine: the same battle again, with a fresh lot. */
   rematch?(): void;
 }
@@ -130,7 +132,7 @@ export class Hud {
     this.root = document.getElementById('hud')!;
     this.root.innerHTML = `
       <header class="rail top">
-        <div class="turn"><button id="menuBtn" class="mini" aria-expanded="false" aria-controls="menu">Settings</button><button id="howBtn" class="mini" aria-label="How to play" title="How to play">?</button><button id="logBtn" class="mini" aria-expanded="false" aria-controls="logPanel" title="Everything that has happened in this battle (L)">Log</button></div>
+        <div class="turn"><button id="menuBtn" class="mini" aria-expanded="false" aria-controls="menu">Settings</button><button id="howBtn" class="mini" aria-label="How to play" title="How to play">?</button><button id="logBtn" class="mini" aria-expanded="false" aria-controls="logPanel" title="Everything that has happened in this battle (L)">Log</button><button id="quitBtn" class="mini" title="Leave this battle and go back to port">Quit</button></div>
         <h1 class="title"><span>The Sunken Covenant</span></h1>
         <div class="windg" id="windg" hidden tabindex="0" aria-label="Wind">
             <img class="hanger" src="/ui/mael_hanger.webp" alt="" draggable="false">
@@ -169,8 +171,8 @@ export class Hud {
         <p class="opt">Sound</p>
         <div class="seg" data-pref="sound" role="radiogroup" aria-label="Sound"><button data-v="on" role="radio">On</button><button data-v="off" role="radio">Off</button></div>
         <div class="vols">${[['music', 'Music'], ['sfx', 'Effects'], ['ambience', 'Ambience'], ['ui', 'Interface']].map(([k, n]) => `<label><span>${n}</span><input type="range" min="0" max="1" step="0.05" data-vol="${k}" aria-label="${n}"></label>`).join('')}</div>
-        <p class="opt">Colour-blind colours</p>
-        <div class="seg" data-pref="cvd" role="radiogroup" aria-label="Colour-blind colours"><button data-v="off" role="radio">Off</button><button data-v="on" role="radio">On</button></div>
+${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
+        <div class="seg" data-pref="cvd" role="radiogroup" aria-label="Colour-blind colours"><button data-v="off" role="radio">Off</button><button data-v="on" role="radio">On</button></div>` : ''}
         <p class="opt">3D look</p>
         <div class="seg" data-pref="style" role="radiogroup" aria-label="3D look"><button data-v="print" role="radio">Engraved</button><button data-v="pixel" role="radio">Pixel art</button></div>
         <p class="opt">3D quality</p>
@@ -256,6 +258,7 @@ export class Hud {
     this.root.querySelectorAll<HTMLElement>('.order').forEach((b) => (b.onclick = () => on.mode(b.dataset.order as Mode)));
     this.q<HTMLElement>('#ready').onclick = () => { this.spin('#ready'); on.ready(); };
     this.q<HTMLElement>('#leave').onclick = () => on.leave();
+    this.q<HTMLElement>('#quitBtn').onclick = () => void this.ask('Leave this battle?', 'The battle counts as lost and you go back to port. Online, your rival wins at once.', 'Leave the battle', 'Keep fighting').then((yes) => { if (yes) on.quit(); });
     this.q<HTMLElement>('#rematch').onclick = () => on.rematch?.();
     this.q<HTMLElement>('#roleOk').onclick = () => { this.q<HTMLElement>('.role').hidden = true; };
     // Settings: sound and 3D quality, in a small parchment menu at the top left.
@@ -553,13 +556,22 @@ export class Hud {
         <button class="cmd" data-cmd="" role="radio"><i>—</i><b>None</b></button>
         ${CMDS.map((k) => `<button class="cmd" data-cmd="${k}" role="radio"><i class="face" style="background-image:url(/ui/cmd/${k}_face.webp)"></i><b>${CMD_INFO[k].name.replace('The ', '')}</b></button>`).join('')}
       </div>
-      <p class="cmdHelp"></p>
+      <div class="dossier cmdHelp"></div>
       <button class="plaque" type="button" data-act="ok">Take command</button>
     </div>`;
+    // The commander's sheet: the portrait, the name and motto, then what they bring and what they cost.
     const help = (k: Cmd | null) => {
       const i = k ? CMD_INFO[k] : null;
-      box.querySelector('.cmdHelp')!.innerHTML = i ? `<b>${i.name}</b> <span class="motto">“${esc(i.motto)}”</span><br>${esc(i.power)}${i.passive ? `<br>${esc(i.passive)}` : ''}<br><span class="minus">${esc(i.drawback)}</span>`
-        : 'No commander: plain Classic, as it has always been played.';
+      box.querySelector('.cmdHelp')!.innerHTML = `
+        <div class="cmdPic${i ? '' : ' none'}">${i ? `<img src="/ui/cmd/${k}.webp" alt="">` : '<i>—</i>'}</div>
+        <div class="sheet">
+          <h3>${i ? i.name : 'No commander'}</h3>
+          <p class="motto${i ? ' quoted' : ''}">${i ? esc(i.motto) : 'Plain Classic, as it has always been played.'}</p>
+          <p class="head plus">Strengths</p>
+          <ul class="plus">${i ? `<li>${esc(i.power)}</li>${i.passive ? `<li>${esc(i.passive)}</li>` : ''}` : '<li>Nothing to learn: every card and item is open to you.</li>'}</ul>
+          <p class="head minus">Weaknesses</p>
+          <ul class="minus">${i ? `<li>${esc(i.drawback)}</li>` : '<li>No power of your own to turn the battle.</li>'}</ul>
+        </div>`;
     };
     const paint = () => box.querySelectorAll<HTMLElement>('.cmd').forEach((b) => { const on = (b.dataset.cmd || null) === pick; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
     box.querySelectorAll<HTMLButtonElement>('.cmd').forEach((b) => {
@@ -576,6 +588,24 @@ export class Hud {
         try { localStorage.setItem('tsc:cmd', pick ?? ''); } catch { /* ignore */ }
         box.remove(); done(pick);
       };
+    });
+  }
+
+  /** A question on a sheet of paper, answered yes or no. */
+  ask(title: string, text: string, yes: string, no: string): Promise<boolean> {
+    const box = this.root.appendChild(document.createElement('div'));
+    box.className = 'askModal';
+    box.innerHTML = `<div class="card" role="alertdialog" aria-labelledby="askHead"><h2 id="askHead">${esc(title)}</h2><p>${esc(text)}</p>
+      <div class="btns"><button type="button" class="plaque dark" data-a="no">${esc(no)}</button><button type="button" class="plaque" data-a="yes">${esc(yes)}</button></div></div>`;
+    this.on.sound?.('paper');
+    return new Promise((done) => {
+      const end = (v: boolean) => { box.remove(); removeEventListener('keydown', key); done(v); };
+      const key = (e: KeyboardEvent) => { if (e.key === 'Escape') end(false); };
+      addEventListener('keydown', key);
+      box.querySelector<HTMLElement>('[data-a=no]')!.onclick = () => end(false);
+      box.querySelector<HTMLElement>('[data-a=yes]')!.onclick = () => end(true);
+      box.onclick = (e) => { if (e.target === box) end(false); };
+      box.querySelector<HTMLElement>('[data-a=no]')!.focus();
     });
   }
 
@@ -664,6 +694,7 @@ export class Hud {
     this.q('#turnWx').textContent = p.phase === 'battle' && p.storm ? `Storm over ${(p.storm.rows ?? 3) === 1 ? `row ${p.storm.row + 1}` : `rows ${p.storm.row + 1}–${p.storm.row + (p.storm.rows ?? 3)}`} · no guns or glasses there` : '';
     this.q('#turnSub').textContent = p.phase === 'battle' ? `Round ${p.round}` : '';
     this.q('.turnRow').classList.toggle('solo', p.phase !== 'battle');
+    this.q<HTMLElement>('#quitBtn').hidden = p.phase === 'over';
     // The wind gauge: its needle points where the wind blows, and trembles with it.
     const wg = this.q<HTMLElement>('#windg'), w = p.wind ?? 0;
     wg.hidden = p.phase !== 'battle';
@@ -689,10 +720,10 @@ export class Hud {
       if (info) { el.innerHTML = `<i class="face" style="background-image:url(/ui/cmd/${side.cmd}_face${id === '#foeCmd' ? '_left' : ''}.webp)"></i><span>${id === '#myCmd' ? 'Your commander' : 'Their commander'}<b>${info.name}</b></span>`; el.dataset.cmd = side.cmd!; }
     }
     // The full explanation lives in the seals' tooltip; the panel keeps only what needs doing now.
-    this.sealHelp = me.seals >= KRAKEN_SEALS
+    this.sealHelp = me.seals >= need
       ? 'Choose Summon the Kraken above the helm (3 AP), then a 3×3 patch of enemy water. It strikes now and again on their next turn, and holds the ships it finds.'
       : 'Three seals summon the Kraken. A red wax seal surfaces in your waters every few rounds: sail a ship onto it to take it. Each ship you lose also pays one.';
-    this.q('#sealHow').innerHTML = me.seals >= KRAKEN_SEALS ? '' : p.treasures.some((t) => t.side === c.me && t.kind === 'seal') ? '<b>A seal is afloat in your waters now.</b>' : '';
+    this.q('#sealHow').innerHTML = me.seals >= need ? '' : p.treasures.some((t) => t.side === c.me && t.kind === 'seal') ? '<b>A seal is afloat in your waters now.</b>' : '';
     this.q('#foeSeals').textContent = `${foe.seals} covenant seal${foe.seals === 1 ? '' : 's'} · ${foe.doubloons} doubloons`;
     this.balls.forEach((b, k) => b.classList.toggle('spent', !(mine && k < p.ap)));
     this.q<HTMLButtonElement>('#endTurn').disabled = !c.can();
@@ -865,6 +896,7 @@ export class Hud {
         home: [`The merchantman made the Home Port with ${p.cargo} of 3 crates aboard.`, `The merchantman slipped past you with ${p.cargo} of 3 crates.`],
         plunder: ['The last crate is yours and the merchantman is going down.', 'The merchantman is plundered and sunk.'],
         season: ['The season closed with the cargo still at sea.', 'The season closed before the cargo reached home.'],
+        resign: ['The enemy captain struck their colours and left the battle.', 'You struck your colours and left the battle.'],
       };
       this.q('#overText').textContent = text[p.reason || 'fleet'][won ? 0 : 1];
     }

@@ -135,7 +135,7 @@ export async function openLog() {
 const when = (t: number) => new Intl.DateTimeFormat(getLang() === 'es' ? 'es-ES' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t));
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) : 0);
 const REASON: Record<string, T> = {
-  fleet: { en: 'fleet sunk', es: 'flota hundida' }, home: { en: 'cargo home', es: 'carga a puerto' }, plunder: { en: 'cargo plundered', es: 'carga saqueada' }, season: { en: 'season over', es: 'fin de temporada' },
+  fleet: { en: 'fleet sunk', es: 'flota hundida' }, home: { en: 'cargo home', es: 'carga a puerto' }, plunder: { en: 'cargo plundered', es: 'carga saqueada' }, season: { en: 'season over', es: 'fin de temporada' }, resign: { en: 'struck colours', es: 'abandono' },
 };
 
 function history(rows: MatchRecord[]) {

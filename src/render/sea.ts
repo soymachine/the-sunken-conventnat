@@ -1,6 +1,6 @@
 // The sea as a living engraving: a parchment chart whose ink moves.
 import * as THREE from 'three';
-import { N, cellName } from '../game/rules';
+import { N, ZONE, cellName } from '../game/rules';
 
 /** Swell height at a world position. The ships ride the same function the shader draws. */
 export const waveH = (x: number, z: number, t: number) =>
@@ -110,6 +110,8 @@ uniform float uDoom, uDoomStyle;
 uniform vec4 uPeek;
 // A scan in progress: uScan = (centre x, centre y, start time, style 1 sweep / 2 sonar / 3 lens), over a 5×5 patch.
 uniform vec4 uScan;
+// Half the patch's side: 2.5 for 5×5, 1.5 for Blitz's 3×3.
+uniform float uZone;
 uniform vec3 uScanCol;
 // Squares tinted on the chart (aim, spyglass patch, placement shadow) and outlined boxes (scans), drawn
 // in the sea itself so they always follow the swell.
@@ -254,7 +256,7 @@ void main() {
     float rh = hash(ri), rt = fract(uTime * 1.4 + rh);
     vec2 off = (vec2(hash(ri + 3.1), hash(ri + 7.7)) - 0.5) * 0.45;
     float drop = smoothstep(0.045, 0.0, abs(length(rf - off) - rt * 0.42)) * (1.0 - rt);
-    col = mix(col, INK, st * 0.55);
+    col = mix(col, INK, st * 0.38);
     col = mix(col, vec3(0.93, 0.9, 0.8), st * drop * 0.55);
     col += st * uFlash * vec3(0.9, 0.8, 0.55);
     // High tide: a crest of foam sweeps across, leaving the paper soaked behind it to dry.
@@ -322,7 +324,7 @@ void main() {
     if (uScan.w > 0.0) {
       float st = uTime - uScan.z, life = clamp(st / 1.5, 0.0, 1.0);
       vec2 d = p - (uScan.xy + 0.5);
-      float inBox = step(max(abs(d.x), abs(d.y)), 2.5), fade = smoothstep(1.0, 0.8, life);
+      float inBox = step(max(abs(d.x), abs(d.y)), uZone), fade = smoothstep(1.0, 0.8, life);
       float glow = 0.0;
       if (uScan.w < 1.5) {
         // 1 · Sweep: a beam turns once round the patch like a lighthouse's, leaving a fading trail.
@@ -333,11 +335,11 @@ void main() {
       } else if (uScan.w < 2.5) {
         // 2 · Sonar: three rings spread from the centre and die at the patch's edge.
         float r = length(d);
-        for (int k = 0; k < 3; k++) { float rr = (life * 1.6 - float(k) * 0.28) * 3.6; glow += smoothstep(0.12, 0.0, abs(r - rr)) * step(0.0, rr) * (1.0 - clamp(rr / 3.6, 0.0, 1.0)); }
+        for (int k = 0; k < 3; k++) { float rr = (life * 1.6 - float(k) * 0.28) * (uZone + 1.1); glow += smoothstep(0.12, 0.0, abs(r - rr)) * step(0.0, rr) * (1.0 - clamp(rr / (uZone + 1.1), 0.0, 1.0)); }
         glow *= inBox;
       } else {
         // 3 · Lens: a bright bar travels down the patch, and the squares it has passed are inked in hatching.
-        float bar = -2.5 + life * 5.6;
+        float bar = -uZone + life * (2.0 * uZone + 0.6);
         glow = inBox * smoothstep(0.25, 0.0, abs(d.y - bar));
         float passed = inBox * step(d.y, bar) * smoothstep(0.55, 0.85, sin((p.x - p.y) * 30.0));
         col = mix(col, uScanCol * 0.35, passed * 0.35 * fade);
@@ -395,7 +397,7 @@ export class Sea {
     this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
-      uniforms: { uMap: { value: chartTexture(enemy) }, uEnergy: { value: this.tex }, uTime: { value: 0 }, uEnemy: { value: enemy ? 1 : 0 }, uN: { value: N }, uNight: { value: 0 }, uRing: { value: 0 }, uDoom: { value: 0 }, uDoomStyle: { value: Sea.doomStyle }, uFlash: { value: 0 }, uStorm: { value: new THREE.Vector2(0, 0) }, uWind: { value: new THREE.Vector2(1, 0) }, uWindB: { value: new THREE.Vector2(1, 0) }, uWindMix: { value: 0 }, uGust: { value: 0 }, uDrift: { value: 0 }, uDriftB: { value: 0 }, uTide: { value: new THREE.Vector4(1, 0, -99, 0) }, uPeek: { value: new THREE.Vector4(0, 0, 0, 0) }, uScan: { value: new THREE.Vector4(0, 0, -99, 0) }, uScanCol: { value: new THREE.Color(1, 0.8, 0.4) }, uHl: { value: this.hlTex }, uBox: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxCol: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxN: { value: 0 },
+      uniforms: { uMap: { value: chartTexture(enemy) }, uEnergy: { value: this.tex }, uTime: { value: 0 }, uEnemy: { value: enemy ? 1 : 0 }, uN: { value: N }, uNight: { value: 0 }, uRing: { value: 0 }, uDoom: { value: 0 }, uDoomStyle: { value: Sea.doomStyle }, uFlash: { value: 0 }, uStorm: { value: new THREE.Vector2(0, 0) }, uWind: { value: new THREE.Vector2(1, 0) }, uWindB: { value: new THREE.Vector2(1, 0) }, uWindMix: { value: 0 }, uGust: { value: 0 }, uDrift: { value: 0 }, uDriftB: { value: 0 }, uTide: { value: new THREE.Vector4(1, 0, -99, 0) }, uPeek: { value: new THREE.Vector4(0, 0, 0, 0) }, uScan: { value: new THREE.Vector4(0, 0, -99, 0) }, uZone: { value: ZONE + 0.5 }, uScanCol: { value: new THREE.Color(1, 0.8, 0.4) }, uHl: { value: this.hlTex }, uBox: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxCol: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxN: { value: 0 },
         uHull: { value: Array.from({ length: 14 }, () => new THREE.Vector4()) }, uHull2: { value: Array.from({ length: 14 }, () => new THREE.Vector4()) }, uHullN: { value: 0 }, uWake: { value: Sea.wake } },
     });
     const geo = new THREE.PlaneGeometry(N + 1, N + 1, 96, 96);

@@ -732,3 +732,19 @@ describe('blitz', () => {
     expect(N).toBe(16);
   });
 });
+
+describe('resign', () => {
+  it('ends the battle at once and the other captain wins, in placement or in battle', async () => {
+    for (const early of [true, false]) {
+      const bus = new Bus(), rnd = seeded(5);
+      const a = new Client(0, 5, bus.send, rnd, 'A'), b = new Client(1, 5, bus.send, rnd, 'B');
+      bus.subscribe((m) => a.receive(m)); bus.subscribe((m) => b.receive(m));
+      if (!early) { await a.ready(); await b.ready(); while (a.pub.phase === 'placement') await tick(); }
+      expect(b.resign()).toBe(true);
+      expect(a.pub.phase).toBe('over');
+      expect(a.pub.winner).toBe(0);
+      expect(a.pub.reason).toBe('resign');
+      expect(b.resign()).toBe(false);
+    }
+  });
+});
