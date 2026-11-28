@@ -1,0 +1,109 @@
+/* ---------- the port (home): the key art, and under it the three steps to sea ---------- */
+#lobby.home { display: block; padding: 0; overflow: hidden auto; background: #0b0906; }
+#lobby.home .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The key art fills the screen, drifting very slowly; the sea at its foot darkens into the dock. */
+#lobby.home .hero { position: fixed; inset: 0; overflow: hidden; }
+/* Behind, the same art blurred and dimmed fills any width; in front, the art sized so that its title always clears
+   the dock (the title ends about two thirds down the picture). */
+#lobby.home .hero::before { content: ''; position: absolute; inset: -40px; background: #0b0906 url('/ui/home_hero_small.webp') center top / cover no-repeat; filter: blur(18px) brightness(.55) saturate(.8); }
+#lobby.home .hero .art { position: absolute; inset: 0; background: url('/ui/home_hero.webp') center top no-repeat;
+  background-size: auto min(max(100vh, 56.3vw), calc((100vh - 300px) / .66));
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  animation: heroDrift 40s ease-in-out infinite alternate; transform-origin: 50% 30%; }
+@media (min-aspect-ratio: 1/1) and (max-aspect-ratio: 1000/1) { #lobby.home .hero .art { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 calc(50% - min(max(100vh, 56.3vw), calc((100vh - 300px) / .66)) * .85), #000 calc(50% + min(max(100vh, 56.3vw), calc((100vh - 300px) / .66)) * .85), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 calc(50% - min(max(100vh, 56.3vw), calc((100vh - 300px) / .66)) * .85), #000 calc(50% + min(max(100vh, 56.3vw), calc((100vh - 300px) / .66)) * .85), transparent 100%); } }
+#lobby.home .hero::after { content: ''; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 120% 90% at 50% 30%, transparent 55%, rgba(8, 6, 4, .55) 100%),
+    linear-gradient(180deg, transparent 52%, rgba(10, 8, 5, .72) 72%, rgba(10, 8, 5, .94) 88%, #0b0906 100%); }
+@keyframes heroDrift { from { transform: scale(1) translateY(0); } to { transform: scale(1.045) translateY(-1%); } }
+
+/* The dock: three steps in a single band of dark, brass-trimmed glass over the waves. */
+#lobby.home .dock { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); width: min(1180px, calc(100vw - 48px)); z-index: 2; animation: dockIn .8s cubic-bezier(.2, .8, .3, 1) .15s backwards; }
+@keyframes dockIn { from { opacity: 0; transform: translate(-50%, 24px); } }
+#lobby.home .steps { display: grid; grid-template-columns: 1.15fr 1.45fr 1fr; padding: 16px 0 18px;
+  background: linear-gradient(180deg, rgba(28, 21, 13, .84), rgba(14, 11, 7, .9)); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  border: 1px solid rgba(176, 141, 60, .6); border-radius: 6px; box-shadow: 0 18px 40px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 230, 170, .12), inset 0 0 0 3px rgba(0, 0, 0, .35); }
+#lobby.home .step { position: relative; padding: 0 20px; min-width: 0; transition: opacity .3s; }
+#lobby.home .step + .step { border-left: 1px solid rgba(176, 141, 60, .3); }
+#lobby.home .num { display: flex; align-items: center; gap: 9px; margin: 0 0 12px; font: 700 11.5px var(--label); letter-spacing: .2em; text-transform: uppercase; color: var(--amber); }
+#lobby.home .num i { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; font: 700 11px var(--label); font-style: normal; letter-spacing: 0; color: #f3e6c4;
+  background: radial-gradient(circle at 35% 30%, #c0563c, var(--wax) 60%, #4a160c); box-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+
+/* A choice: a card's picture beside its name and a line of what it means. */
+#lobby.home .choices { display: grid; gap: 10px; }
+#lobby.home .choices.two { grid-template-columns: 1fr 1fr; }
+#lobby.home .choices.three { grid-template-columns: 1fr 1fr 1fr; }
+#lobby.home .choice { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 9px 10px; text-align: left; cursor: pointer; color: var(--parch); font: inherit;
+  background: rgba(255, 236, 190, .04); border: 1px solid rgba(176, 141, 60, .32); border-radius: 4px; transition: background .2s, border-color .2s, box-shadow .2s, transform .15s; }
+#lobby.home .choice:hover:not(:disabled) { background: rgba(255, 236, 190, .09); border-color: rgba(217, 164, 65, .7); transform: translateY(-1px); }
+#lobby.home .choice:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+#lobby.home .choice.on { background: linear-gradient(180deg, rgba(217, 164, 65, .2), rgba(217, 164, 65, .08)); border-color: var(--amber); box-shadow: inset 0 0 0 1px rgba(217, 164, 65, .55), 0 0 18px rgba(217, 164, 65, .18); }
+#lobby.home .choice:disabled { opacity: .35; cursor: default; }
+#lobby.home .choice .pic { flex: none; width: 46px; height: 64px; border-radius: 3px; background: #1d140b center / cover no-repeat; border: 1.5px solid #8a6a32; box-shadow: 0 3px 6px rgba(0, 0, 0, .6); filter: saturate(.85); transition: filter .2s, border-color .2s; }
+#lobby.home .choice.on .pic { border-color: #f0d489; filter: none; }
+#lobby.home .choice .txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#lobby.home .choice b { font: 700 14px var(--label); letter-spacing: .12em; text-transform: uppercase; color: #f3e6c4; }
+#lobby.home .choice.on b { color: #f0d489; }
+#lobby.home .choice small { font: italic 14px/1.25 var(--body); color: #c9b48a; }
+/* With three rivals side by side, each stands upright: the picture over the words. */
+#lobby.home .choices.three .choice { flex-direction: column; align-items: center; text-align: center; padding: 10px 6px 9px; gap: 7px; }
+#lobby.home .choices.three .choice .pic { width: 40px; height: 56px; }
+#lobby.home .choices.three .choice .txt { align-items: center; }
+#lobby.home .choices.three .choice b { font-size: 12px; letter-spacing: .1em; }
+#lobby.home .choices.three .choice small { font-size: 13px; }
+
+/* Joining a friend's room: their captain chose the kind of battle. */
+#lobby.home .step .note { display: none; margin: 8px 0 0; font: italic 13.5px var(--body); color: #c9b48a; }
+#lobby.home #stepMode.moot .choices { opacity: .35; pointer-events: none; filter: grayscale(.6); }
+#lobby.home #stepMode.moot .note { display: block; }
+#lobby.home .fields { display: flex; gap: 12px; align-items: flex-end; margin: 0 0 14px; }
+#lobby.home .fields[hidden], #lobby.home #code[hidden] { display: none; }
+#lobby.home #code { flex: none; width: 128px; box-sizing: border-box; text-align: center; font: 700 20px var(--label); letter-spacing: .4em; text-transform: uppercase; padding: 6px 0 6px .4em; margin: 0;
+  color: #f0d489; background: rgba(0, 0, 0, .35); border: 1px solid rgba(176, 141, 60, .6); border-radius: 3px; }
+#lobby.home #code::placeholder { color: rgba(240, 212, 137, .28); }
+#lobby.home #code:focus { outline: none; border-color: var(--amber); box-shadow: 0 0 0 2px rgba(217, 164, 65, .25); }
+
+/* The captain signs, and sets sail. */
+#lobby.home #capName { display: block; flex: 1; min-width: 0; width: 100%; box-sizing: border-box; margin: 0; padding: 4px 2px 6px; background: none; border: 0; border-bottom: 1px solid rgba(176, 141, 60, .6);
+  font: italic 24px var(--body); color: #f3e6c4; }
+#lobby.home #capName::placeholder { color: rgba(243, 230, 196, .32); }
+#lobby.home #capName:focus { outline: none; border-bottom-color: var(--amber); }
+#lobby.home .sail { position: relative; overflow: hidden; display: block; width: 100%; padding: 16px 12px; cursor: pointer; font: 700 16px var(--label); letter-spacing: .24em; text-transform: uppercase; color: #2a1a08;
+  background: radial-gradient(circle at 35% 20%, #f6dc95, #c49a45 55%, #7a5f24); border: 1.5px solid #2a1a08; border-radius: 4px;
+  box-shadow: inset 0 0 0 3px rgba(13, 11, 8, .3), inset 0 1px 0 rgba(255, 245, 210, .6), 0 6px 16px rgba(0, 0, 0, .55), 0 0 24px rgba(217, 164, 65, .25);
+  text-shadow: 0 1px 0 rgba(255, 240, 200, .55); transition: filter .2s, transform .15s; }
+#lobby.home .sail:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
+#lobby.home .sail:active:not(:disabled) { transform: translateY(1px); }
+#lobby.home .sail:disabled { opacity: .5; cursor: default; }
+#lobby.home .sail::after { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; background: linear-gradient(100deg, transparent, rgba(255, 250, 230, .45), transparent); animation: sailShine 5s ease-in-out 1.5s infinite; }
+@keyframes sailShine { 0%, 70% { left: -60%; } 100% { left: 130%; } }
+
+/* The room, once opened: its code on brass drums, and ways to pass it on. */
+#lobby.home .invite .num { margin-bottom: 8px; }
+#lobby.home .drums { display: flex; justify-content: center; gap: 7px; margin: 0 0 10px; user-select: all; }
+#lobby.home .drums span { width: 46px; height: 58px; display: grid; place-items: center; border-radius: 5px; border: 2px solid var(--brass); background: #0d0b08; color: #f0d489; font: 700 28px var(--label); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .7), 0 2px 6px rgba(0, 0, 0, .5); }
+#lobby.home .inviteBtns { display: flex; gap: 8px; }
+#lobby.home .inviteBtns .ghost { flex: 1; }
+#lobby.home .invite .link { margin: 6px 0 0; font: 11.5px ui-monospace, Menlo, monospace; color: #a8987a; word-break: break-all; user-select: all; }
+
+#lobby.home .hStatus { min-height: 1.3em; margin: 10px 0 0; text-align: center; font: italic 16px var(--body); color: #f3e6c4; text-shadow: 0 1px 4px #000; }
+#lobby.home .hStatus.err { color: #f08a64; }
+
+/* Small brass-edged buttons: how to play, the ships, copying the code. */
+#lobby.home .ghost { padding: 7px 12px; cursor: pointer; font: 700 10.5px var(--label); letter-spacing: .16em; text-transform: uppercase; color: #e8d6ad;
+  background: rgba(10, 8, 5, .55); border: 1px solid rgba(176, 141, 60, .55); border-radius: 3px; transition: color .2s, border-color .2s, background .2s; }
+#lobby.home .ghost:hover:not(:disabled) { color: #f0d489; border-color: var(--amber); background: rgba(217, 164, 65, .1); }
+#lobby.home .hFoot { position: absolute; left: 0; right: 0; bottom: 14px; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+#lobby.home .version { margin-left: 8px; font: 600 9.5px var(--label); letter-spacing: .18em; text-transform: uppercase; color: rgba(232, 214, 173, .45); }
+#lobby.home .version a { color: inherit; text-decoration: none; border-bottom: 1px dotted currentColor; }
+#lobby.home .version a:hover { color: var(--amber); }
+
+/* Narrow or short screens: the steps stack under the art and the page scrolls. */
+@media (max-width: 1000px), (max-height: 620px) {
+  #lobby.home .dock { position: relative; left: auto; bottom: auto; transform: none; margin: 46vh auto 0; animation: none; }
+  #lobby.home .steps { grid-template-columns: 1fr; gap: 16px; }
+  #lobby.home .step + .step { border-left: 0; border-top: 1px solid rgba(176, 141, 60, .3); padding-top: 14px; }
+  #lobby.home .hFoot { position: relative; bottom: auto; margin: 18px 0 20px; }
+}
+@media (prefers-reduced-motion: reduce) { #lobby.home .hero .art, #lobby.home .dock, #lobby.home .sail::after { animation: none; } }
+#lobby.home #code::placeholder { letter-spacing: .12em; font-size: 13px; }

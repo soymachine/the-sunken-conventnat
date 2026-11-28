@@ -24,6 +24,10 @@ const EXACT: Record<string, string> = {
   'The enemy fleet is driven a square by the wind: a ship that cannot move is dashed and takes a hit. Their next glass on your waters sees only spray.': 'El viento empuja una casilla a la flota enemiga: el barco que no puede moverse choca y recibe un impacto. Su próximo catalejo sobre tus aguas solo ve espuma.',
   'Choose which way the wind blows this round.': 'Elige hacia dónde sopla el viento esta ronda.',
   'Fire at a square; if it hits, the ball flies on and strikes the next square too.': 'Dispara a una casilla; si impacta, la bala sigue volando y golpea también la casilla siguiente.',
+  // The port
+  "In a friend's room, its captain has already chosen.": 'En la sala de un amigo, ya lo eligió quien la creó.', 'Your rival': 'Tu rival', 'Sail now, alone': 'Zarpa ya, en solitario',
+  'Invite a friend': 'Invita a un amigo', 'Join a room': 'Unirse a una sala', "With a friend's code": 'Con el código de un amigo',
+  'Set sail': 'Zarpar', 'Room code and name': 'Código de sala y nombre', 'Open the room': 'Abrir la sala', 'Join the battle': 'Unirse a la batalla', '3D Ships': 'Barcos 3D',
   // Quitting a battle
   Quit: 'Salir', 'Leave this battle and go back to port': 'Abandona esta batalla y vuelve a puerto', 'Leave this battle?': '¿Abandonar la batalla?',
   'The battle counts as lost and you go back to port. Online, your rival wins at once.': 'La batalla cuenta como perdida y vuelves a puerto. Online, tu rival gana al momento.',
