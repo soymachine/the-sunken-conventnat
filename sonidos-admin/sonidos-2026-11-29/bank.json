@@ -1,0 +1,191 @@
+{
+ "bottleSplash": {
+  "file": "bottleSplash.mp3",
+  "start": 0.121,
+  "end": 1.225,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "bottleThrow": {
+  "file": "bottleThrow.wav",
+  "start": 0.287,
+  "end": 0.705,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "cannon": {
+  "file": "cannon-fire-distant.mp3",
+  "start": 0,
+  "end": null,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "cardHover": {
+  "file": "cardHover.mp3",
+  "start": 0.286,
+  "end": 0.753,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "clang": {
+  "file": "clang.wav",
+  "start": 0,
+  "end": 1.2,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "click": {
+  "file": "click.mp3",
+  "start": 0.169,
+  "end": 0.297,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "coin": {
+  "file": "coin.wav",
+  "start": 0.309,
+  "end": 1,
+  "gain": 1.5,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "creak": {
+  "file": "creak.wav",
+  "start": 0,
+  "end": 3,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "deck": {
+  "file": "boat-deck-at-sea-loop.mp3",
+  "start": 0.06,
+  "end": 9.97,
+  "gain": 1.05,
+  "fadeIn": 0,
+  "fadeOut": 0,
+  "loop": true
+ },
+ "explosion": {
+  "file": "explosion.wav",
+  "start": 0,
+  "end": 4,
+  "gain": 1.3,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "gull": {
+  "file": "seagull-cry.mp3",
+  "start": 0,
+  "end": null,
+  "gain": 0.45,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "hit": {
+  "file": "fire-crackle-after-blast.mp3",
+  "start": 0,
+  "end": null,
+  "gain": 0.65,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "mast": {
+  "file": "mast.mp3",
+  "start": 0,
+  "end": 1.75,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "musicBattle": {
+  "file": "musicBattle.mp3",
+  "start": 0,
+  "end": 81.319,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0,
+  "loop": true
+ },
+ "musicHome": {
+  "file": "musicHome.mp3",
+  "start": 0,
+  "end": 179.618,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0,
+  "loop": true
+ },
+ "paper": {
+  "file": "paper.wav",
+  "start": 0.94,
+  "end": 2,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "plunge": {
+  "file": "explosion-underwater.mp3",
+  "start": 0,
+  "end": null,
+  "gain": 1.05,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "rain": {
+  "file": "rain-heavy.mp3",
+  "start": 0.2,
+  "end": 31.46,
+  "gain": 1.95,
+  "fadeIn": 0,
+  "fadeOut": 0,
+  "loop": true
+ },
+ "seal": {
+  "file": "seal.wav",
+  "start": 0,
+  "end": 1,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "sink": {
+  "file": "sink.wav",
+  "start": 0,
+  "end": 4,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "thunder": {
+  "file": "thunder.mp3",
+  "start": 0,
+  "end": 8.6,
+  "gain": 1.15,
+  "fadeIn": 0,
+  "fadeOut": 2.5
+ },
+ "treasure": {
+  "file": "treasure-reveal.mp3",
+  "start": 0,
+  "end": null,
+  "gain": 1.05,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "wind": {
+  "file": "wind.wav",
+  "start": 0,
+  "end": 8,
+  "gain": 2,
+  "fadeIn": 0,
+  "fadeOut": 0,
+  "loop": true
+ }
+}
