@@ -126,3 +126,8 @@
 #lobby.home .homeMenu .vols label { display: grid; grid-template-columns: 86px 1fr; align-items: center; gap: 10px; font: 700 10px var(--label); letter-spacing: .12em; text-transform: uppercase; color: #c9b48a; }
 #lobby.home .homeMenu .vols input { width: 100%; accent-color: var(--amber); cursor: pointer; }
 #lobby.home .homeMenu .vols input:disabled { opacity: .35; cursor: default; }
+
+/* The painting at full size (5504 px) only where it shows: very wide or high-density screens. */
+@media (min-width: 2200px), (min-resolution: 1.5dppx) and (min-width: 1300px) {
+  #lobby.home .hero .art { background-image: url('/ui/home_bg_full.webp'); }
+}

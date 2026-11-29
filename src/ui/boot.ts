@@ -4,7 +4,9 @@ import { loadPropModels, loadShipModels } from '../render/ships';
 
 const CARDS = ['fire', 'sail', 'turn', 'broadside', 'chain', 'spy', 'spyglass', 'longglass', 'fireship', 'fog', 'shipwright', 'winds', 'current', 'pact', 'kraken',
   'squall', 'gale', 'sound', 'double', 'bindLater', 'bindSooner', 'escort', 'reckoning'];
-const PICTURES = [...CARDS.map((n) => `/ui/cards/${n}.webp`), '/ui/card.webp', '/ui/card_kraken.webp', '/ui/ap_seal.webp', '/ui/home_bg.webp'];
+const PICTURES = [...CARDS.map((n) => `/ui/cards/${n}.webp`), '/ui/card.webp', '/ui/card_kraken.webp', '/ui/ap_seal.webp',
+  // The home's painting, in the size the home will show (see home.css).
+  matchMedia('(min-width: 2200px), (min-resolution: 1.5dppx) and (min-width: 1300px)').matches ? '/ui/home_bg_full.webp' : '/ui/home_bg.webp'];
 
 export function boot(): Promise<void> {
   const veil = document.body.appendChild(document.createElement('div'));
