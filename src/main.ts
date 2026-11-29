@@ -289,6 +289,7 @@ function leave() {
   hud.show(false);
   lobby.status('');
   lobby.show(true);
+  soundtrack();
 }
 
 /* ---------- message → animation + log ---------- */
@@ -801,6 +802,8 @@ addEventListener('keydown', (e) => {
 
 hud.show(false);
 lobby.show(true);
+// The port has its own music from the start (it plays once the page has been clicked: browsers wait for that).
+soundtrack();
 // A room code in the address takes you straight back to your seat.
 const wanted = location.hash.slice(1).toUpperCase();
 const invited = (new URLSearchParams(location.search).get('join') || '').toUpperCase();
