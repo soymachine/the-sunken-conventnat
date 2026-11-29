@@ -1,4 +1,11 @@
 // The port: the kind of battle, the rival, the captain's name, and away.
+// Four layouts share one set of controls and one behaviour, chosen with ?menu=N (to compare them):
+//   0  the band of three steps side by side (the default);
+//   1  the band as an accordion: the name and the button always there, only the step at hand opened;
+//   2  a column of orders down the left side, the steps unfolding one at a time between the name and the button;
+//   3  the order as one sentence ("Captain [name] sets sail for a [Classic] battle against [the machine]").
+// Each of 1–3 shows a different button tied to the logo: a wave of its teal sea (1), its ribbon held by two
+// tentacles (2), its anchor on the compass rose, weighed as you sail (3).
 import './home.css';
 import { Mode, TURN_SECONDS } from '../game/engine';
 import { Lang, getLang, setLang } from './i18n';
@@ -14,14 +21,104 @@ export interface LobbyHandlers {
   sound?: { muted(): boolean; toggle(): boolean; vol(): Record<string, number>; setVol(k: 'music' | 'sfx' | 'ambience' | 'ui', v: number): void };
 }
 
+type Foe = 'bot' | 'create' | 'join';
+type Step = 'mode' | 'foe';
+const MODES: { id: Mode; name: string; pic: string; text: string }[] = [
+  { id: 'classic', name: 'Classic', pic: 'broadside', text: `16×16 charts, a fleet of 5 ships and ${TURN_SECONDS.classic} s a turn` },
+  { id: 'blitz', name: 'Blitz', pic: 'fire', text: `10×10 charts, a fleet of 4 ships and ${TURN_SECONDS.blitz} s a turn` },
+];
+const FOES: { id: Foe; name: string; pic: string; text: string }[] = [
+  { id: 'bot', name: 'The machine', pic: 'turn', text: 'Sail now, alone' },
+  { id: 'create', name: 'Create a room', pic: 'spy', text: 'Invite a friend' },
+  { id: 'join', name: 'Join a room', pic: 'sail', text: "With a friend's code" },
+];
+const GO: Record<Foe, string> = { bot: 'Set sail', create: 'Open the room', join: 'Join the battle' };
+/** The words of the sentence (layout 3), written for each language rather than translated piece by piece. */
+const ORDER: Record<Lang, { a: string; b: string; c: string; cJoin: string; d: string; mode: Record<Mode, string>; foe: Record<Foe, string> }> = {
+  en: { a: 'Captain', b: 'sets sail for a', c: 'battle against', cJoin: 'joins', d: 'with the code', mode: { classic: 'Classic', blitz: 'Blitz', convoy: 'Convoy' }, foe: { bot: 'the machine', create: 'a friend (new room)', join: "a friend's room" } },
+  es: { a: 'El capitán', b: 'zarpa a una batalla', c: 'contra', cJoin: 'se une a', d: 'con el código', mode: { classic: 'Clásica', blitz: 'Rápida', convoy: 'Convoy' }, foe: { bot: 'la máquina', create: 'un amigo (sala nueva)', join: 'la sala de un amigo' } },
+};
+
+const choice = (kind: 'mode' | 'foe', c: { id: string; name: string; pic: string; text: string }) =>
+  `<button type="button" class="choice" data-${kind}="${c.id}" role="radio"><span class="pic" style="background-image:url(/ui/cards/${c.pic}.webp)"></span><span class="txt"><b>${c.name}</b><small>${c.text}</small></span></button>`;
+const modeChoices = (cls: string) => `<div class="choices ${cls}" role="radiogroup" aria-label="Kind of battle">${MODES.map((m) => choice('mode', m)).join('')}</div>`;
+const foeChoices = (cls: string) => `<div class="choices ${cls}" role="radiogroup" aria-label="Your rival">${FOES.map((f) => choice('foe', f)).join('')}</div>`;
+const NAME = '<input id="capName" maxlength="20" autocomplete="off" placeholder="Sign your name" aria-label="Captain\'s name" spellcheck="false">';
+const CODE = '<input id="code" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" spellcheck="false" hidden>';
+const INVITE = `<div class="invite" hidden>
+  <p class="num"><span>Your room</span></p>
+  <div class="drums" aria-label="Room code"></div>
+  <div class="inviteBtns"><button type="button" class="ghost" id="copyCode" data-keep="1">Copy code</button><button type="button" class="ghost" id="copyLink" data-keep="1">Copy invite link</button></div>
+  <p class="link" id="inviteLink"></p>
+</div>`;
+const STATUS = '<p class="hStatus status" role="status"></p>';
+/** A collapsible step (layouts 1 and 2): its tab carries the number, the question and the answer given. */
+const acc = (step: Step, n: number, label: string, body: string) => `<section class="acc" data-step="${step}">
+  <button type="button" class="tab" data-open="${step}" aria-expanded="false"><i>${n}</i><span class="lbl">${label}</span><b class="val" data-val="${step}"></b><em class="pen" aria-hidden="true">✎</em></button>
+  <div class="body">${body}</div></section>`;
+
+/* ---------- the three buttons ---------- */
+// 1 · A gold plate the logo's teal sea rises through, and breaks over as you sail.
+const GO_WAVE = '<button type="button" class="goBtn goWave" id="go"><span class="sea" aria-hidden="true"></span><span class="goTxt"></span></button>';
+// 2 · The logo's teal ribbon, held at each end by a tentacle that tightens as you aim and lets go as you sail.
+const TENTACLE = `<svg class="tent" viewBox="0 0 60 90" aria-hidden="true"><path d="M30 88 C22 70 12 58 14 40 C16 22 34 16 42 24 C49 31 44 42 36 40 C30 39 31 31 36 32" fill="none" stroke="#1d2f33" stroke-width="13" stroke-linecap="round"/>
+  <path d="M30 88 C22 70 12 58 14 40 C16 22 34 16 42 24 C49 31 44 42 36 40 C30 39 31 31 36 32" fill="none" stroke="#3d5a5e" stroke-width="9" stroke-linecap="round"/>
+  ${[[17, 66], [14, 52], [15, 39], [21, 28], [31, 22], [40, 26]].map(([x, y]) => `<circle cx="${x + 3}" cy="${y}" r="2.6" fill="#d9c79a" stroke="#6b5a3a" stroke-width=".8"/>`).join('')}</svg>`;
+const GO_RIBBON = `<button type="button" class="goBtn goRibbon" id="go">${TENTACLE}<span class="band"><span class="goTxt"></span></span>${TENTACLE}</button>`;
+// 3 · The logo's anchor on its compass rose, in a brass medal ringed with teal; the rose turns as you aim and the
+// anchor is weighed as you sail. Under it, the order on the logo's ribbon.
+const ROSE = `<svg class="rose" viewBox="-50 -50 100 100" aria-hidden="true">
+  <circle r="47" fill="none" stroke="#7a5f24" stroke-width="1.2"/><circle r="41" fill="none" stroke="#7a5f24" stroke-width=".7" stroke-dasharray="2 3"/>
+  ${[0, 90, 180, 270].map((a) => `<g transform="rotate(${a})"><polygon points="0,-44 7,-7 0,0" fill="#f3d98a"/><polygon points="0,-44 -7,-7 0,0" fill="#a77d2e"/></g>`).join('')}
+  ${[45, 135, 225, 315].map((a) => `<g transform="rotate(${a})"><polygon points="0,-30 5,-5 0,0" fill="#d9b25c"/><polygon points="0,-30 -5,-5 0,0" fill="#7a5a22"/></g>`).join('')}</svg>`;
+const ANCHOR = `<svg class="anchor" viewBox="-50 -50 100 100" aria-hidden="true">
+  <defs><linearGradient id="anchorGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".45" stop-color="#e5b94e"/><stop offset="1" stop-color="#8a6420"/></linearGradient></defs>
+  ${['#3a2508', 'url(#anchorGold)'].map((c, i) => `<g fill="none" stroke="${c}" stroke-width="${i ? 6 : 10}" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="0" cy="-33" r="6.5"/><line x1="0" y1="-26" x2="0" y2="31"/><line x1="-15" y1="-15" x2="15" y2="-15"/><path d="M-27 9 Q-25 31 0 33 Q25 31 27 9"/></g>
+    <path d="M-34 3 L-21 9 L-31 18 Z M34 3 L21 9 L31 18 Z" fill="${c}" stroke="${c}" stroke-width="${i ? 1 : 5}" stroke-linejoin="round"/>`).join('')}</svg>`;
+const GO_ANCHOR = `<button type="button" class="goBtn goAnchor" id="go"><span class="medal" aria-hidden="true">${ROSE}${ANCHOR}</span><span class="band"><span class="goTxt"></span></span></button>`;
+
 export class Lobby {
   private root = document.getElementById('lobby')!;
   private q = <T extends Element>(s: string) => this.root.querySelector(s) as T;
+  private variant = Math.max(0, Math.min(3, Number(new URLSearchParams(location.search).get('menu')) || 0));
 
   constructor(on: LobbyHandlers, online: boolean) {
-    // The port: the key art fills the screen; under it, three steps in one band — the kind of battle, the rival,
-    // and the captain's name with the button that sets sail.
-    this.root.classList.add('home');
+    const v = this.variant;
+    const docks = [
+      // 0 · The band: three steps side by side.
+      `<div class="dock">
+        <div class="steps">
+          <section class="step" id="stepMode"><p class="num"><i>1</i><span>Kind of battle</span></p>${modeChoices('two')}<p class="note">In a friend's room, its captain has already chosen.</p></section>
+          <section class="step" id="stepFoe"><p class="num"><i>2</i><span>Your rival</span></p>${foeChoices('three')}</section>
+          <section class="step" id="stepGo"><p class="num"><i>3</i><span data-label="name">Captain's name</span></p><div class="fields">${CODE}${NAME}</div>
+            <button type="button" class="sail" id="go"><span class="goTxt"></span></button>${INVITE}</section>
+        </div>${STATUS}</div>`,
+      // 1 · The accordion band.
+      `<div class="dock m1"><div class="band">
+        <div class="who"><p class="num"><span data-label="name">Captain's name</span></p><div class="fields">${CODE}${NAME}</div></div>
+        ${acc('mode', 1, 'Kind of battle', `${modeChoices('two')}<p class="note">In a friend's room, its captain has already chosen.</p>`)}
+        ${acc('foe', 2, 'Your rival', foeChoices('three'))}
+        <div class="goBox">${GO_WAVE}</div>${INVITE}
+      </div>${STATUS}</div>`,
+      // 2 · The column of orders.
+      `<div class="dock m2"><div class="col">
+        <p class="num"><span data-label="name">Captain's name</span></p><div class="fields">${NAME}</div>
+        ${acc('mode', 1, 'Kind of battle', `${modeChoices('list')}<p class="note">In a friend's room, its captain has already chosen.</p>`)}
+        ${acc('foe', 2, 'Your rival', `${foeChoices('list')}<div class="codeBox">${CODE}</div>`)}
+        ${INVITE}<div class="goBox">${GO_RIBBON}</div>${STATUS}
+      </div></div>`,
+      // 3 · The order in one sentence.
+      `<div class="dock m3">
+        <p class="orderLine" translate="no"><span data-w="a"></span> ${NAME} <span data-w="b"></span>
+          <button type="button" class="chip" data-pop="mode" aria-haspopup="true"><b data-val3="mode"></b><i>▾</i></button>
+          <span data-w="c"></span> <button type="button" class="chip" data-pop="foe" aria-haspopup="true"><b data-val3="foe"></b><i>▾</i></button>
+          <span data-w="d"></span> ${CODE}</p>
+        <div class="pop" data-for="mode" hidden>${modeChoices('two')}</div>
+        <div class="pop" data-for="foe" hidden>${foeChoices('three')}</div>
+        <div class="goRow">${GO_ANCHOR}</div>${INVITE}${STATUS}</div>`,
+    ];
+    this.root.classList.add('home', `v${v}`);
     this.root.innerHTML = `
       <div class="hero" aria-hidden="true"><div class="art"></div></div>
       <h1 class="logoBox"><img src="/ui/home_logo.webp" alt="The Sunken Covenant — a naval strategy game" draggable="false"></h1>
@@ -33,45 +130,13 @@ export class Lobby {
         <div class="seg" role="radiogroup" aria-label="Sound"><button type="button" data-keep="1" data-snd="on">On</button><button type="button" data-keep="1" data-snd="off">Off</button></div>
         <div class="vols">${[['music', 'Music'], ['sfx', 'Effects'], ['ambience', 'Ambience'], ['ui', 'Interface']].map(([k, n]) => `<label><span>${n}</span><input type="range" min="0" max="1" step="0.05" data-vol="${k}" aria-label="${n}"></label>`).join('')}</div>
       </div>
-      <div class="dock">
-        <div class="steps">
-          <section class="step" id="stepMode">
-            <p class="num"><i>1</i><span>Kind of battle</span></p>
-            <div class="choices two" role="radiogroup" aria-label="Kind of battle">
-              <button type="button" class="choice" data-mode="classic" role="radio"><span class="pic" style="background-image:url(/ui/cards/broadside.webp)"></span>
-                <span class="txt"><b>Classic</b><small>16×16 charts, a fleet of 5 ships and ${TURN_SECONDS.classic} s a turn</small></span></button>
-              <button type="button" class="choice" data-mode="blitz" role="radio"><span class="pic" style="background-image:url(/ui/cards/fire.webp)"></span>
-                <span class="txt"><b>Blitz</b><small>10×10 charts, a fleet of 4 ships and ${TURN_SECONDS.blitz} s a turn</small></span></button>
-            </div>
-            <p class="note" id="modeNote">In a friend's room, its captain has already chosen.</p>
-          </section>
-          <section class="step" id="stepFoe">
-            <p class="num"><i>2</i><span>Your rival</span></p>
-            <div class="choices three" role="radiogroup" aria-label="Your rival">
-              <button type="button" class="choice" data-foe="bot" role="radio"><span class="pic" style="background-image:url(/ui/cards/turn.webp)"></span><span class="txt"><b>The machine</b><small>Sail now, alone</small></span></button>
-              <button type="button" class="choice" data-foe="create" role="radio"><span class="pic" style="background-image:url(/ui/cards/spy.webp)"></span><span class="txt"><b>Create a room</b><small>Invite a friend</small></span></button>
-              <button type="button" class="choice" data-foe="join" role="radio"><span class="pic" style="background-image:url(/ui/cards/sail.webp)"></span><span class="txt"><b>Join a room</b><small>With a friend's code</small></span></button>
-            </div>
-          </section>
-          <section class="step" id="stepGo">
-            <p class="num"><i>3</i><span>Captain's name</span></p>
-            <div class="fields"><input id="code" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" spellcheck="false" hidden><input id="capName" maxlength="20" autocomplete="off" placeholder="Sign your name" aria-label="Captain's name" spellcheck="false"></div>
-            <button type="button" class="sail" id="go"><span>Set sail</span></button>
-            <div class="invite" hidden>
-              <p class="num"><span>Your room</span></p>
-              <div class="drums" aria-label="Room code"></div>
-              <div class="inviteBtns"><button type="button" class="ghost" id="copyCode" data-keep="1">Copy code</button><button type="button" class="ghost" id="copyLink" data-keep="1">Copy invite link</button></div>
-              <p class="link" id="inviteLink"></p>
-            </div>
-          </section>
-        </div>
-        <p class="hStatus status" role="status"></p>
-      </div>
+      ${docks[v]}
       <footer class="hFoot">
         <button type="button" class="ghost" id="howLink">How to play</button>
         <button type="button" class="ghost" id="ships3d">3D Ships</button>
         <span class="version">Version ${__APP_VERSION__} · <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms</a> · <a href="/credits.html" target="_blank" rel="noopener">Credits</a></span>
       </footer>`;
+
     // Settings: the language and the sound, in a panel that drops from the plate in the top right corner.
     const menu = this.q<HTMLElement>('#homeMenu'), setBtn = this.q<HTMLElement>('#homeSet');
     const paintSet = () => {
@@ -91,59 +156,112 @@ export class Lobby {
     paintSet();
     this.q<HTMLElement>('#howLink').onclick = () => openHowTo();
     this.q<HTMLElement>('#ships3d').onclick = () => void openShipViewer();
-    const name = this.q<HTMLInputElement>('#capName');
+
+    const name = this.q<HTMLInputElement>('#capName'), codeIn = this.q<HTMLInputElement>('#code');
     try { name.value = localStorage.getItem('tsc:name') || ''; } catch { /* storage unavailable */ }
     // A signed-in captain's name fills the field (the corner bar also opens the Captain's Log).
     let filled = '';
     mountAccountBar(this.root, (n) => { if (!name.value.trim() || name.value === filled || name.value === localStorage.getItem('tsc:name')) { name.value = n; filled = n; } });
     const who = () => { const n = name.value.trim() || 'Captain'; try { localStorage.setItem('tsc:name', n); } catch { /* ignore */ } return n; };
-    // The choices are remembered between visits.
+
+    // The choices are remembered between visits; a first visit opens the first step, a returning one finds them made.
     const kept = (k: string, d: string) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
-    const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+    const keep = (k: string, val: string) => { try { localStorage.setItem(k, val); } catch { /* storage unavailable */ } };
+    const returning = kept('tsc:mode', '') !== '';
     let mode = (kept('tsc:mode', 'classic') === 'blitz' ? 'blitz' : 'classic') as Mode;
-    let foe = kept('tsc:foe', 'bot') as 'bot' | 'create' | 'join';
+    let foe = kept('tsc:foe', 'bot') as Foe;
     if (!online || !['bot', 'create', 'join'].includes(foe)) foe = 'bot';
-    const GO: Record<typeof foe, string> = { bot: 'Set sail', create: 'Open the room', join: 'Join the battle' };
+    let open: Step | null = returning ? null : 'mode';
+    let pop: Step | null = null;
+
     const paint = () => {
-      this.root.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => { const on = b.dataset.mode === mode; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
-      this.root.querySelectorAll<HTMLElement>('[data-foe]').forEach((b) => { const on = b.dataset.foe === foe; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
-      this.q<HTMLElement>('#stepMode').classList.toggle('moot', foe === 'join');
-      this.q<HTMLElement>('#code').hidden = foe !== 'join';
-      this.q('#stepGo .num span').textContent = foe === 'join' ? 'Room code and name' : "Captain's name";
-      this.q('#go span').textContent = GO[foe];
+      this.root.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => { const sel = b.dataset.mode === mode; b.classList.toggle('on', sel); b.setAttribute('aria-checked', String(sel)); });
+      this.root.querySelectorAll<HTMLElement>('[data-foe]').forEach((b) => { const sel = b.dataset.foe === foe; b.classList.toggle('on', sel); b.setAttribute('aria-checked', String(sel)); });
+      const join = foe === 'join';
+      this.root.classList.toggle('joining', join);
+      codeIn.hidden = !join;
+      this.root.querySelectorAll('[data-label=name]').forEach((e) => (e.textContent = join && v < 2 ? 'Room code and name' : "Captain's name"));
+      this.q('#go .goTxt').textContent = GO[foe];
+      // The steps' tabs (1, 2): which is open, and the answers given.
+      this.root.querySelectorAll<HTMLElement>('.acc').forEach((s) => {
+        const o = s.dataset.step === open;
+        s.classList.toggle('open', o);
+        s.querySelector('.tab')!.setAttribute('aria-expanded', String(o));
+      });
+      this.root.querySelectorAll<HTMLElement>('[data-val=mode]').forEach((e) => (e.textContent = join ? 'Set by the room' : MODES.find((m) => m.id === mode)!.name));
+      this.root.querySelectorAll<HTMLElement>('[data-val=foe]').forEach((e) => (e.textContent = FOES.find((f) => f.id === foe)!.name));
+      // The sentence (3), in the player's own language.
+      if (v === 3) {
+        const w = ORDER[getLang()];
+        this.q('[data-w=a]').textContent = w.a;
+        this.q('[data-w=b]').textContent = join ? '' : w.b;
+        this.q<HTMLElement>('[data-pop=mode]').hidden = join;
+        this.q('[data-w=c]').textContent = join ? w.cJoin : w.c;
+        this.q('[data-w=d]').textContent = join ? w.d : '';
+        this.q('[data-val3=mode]').textContent = w.mode[mode];
+        this.q('[data-val3=foe]').textContent = w.foe[foe];
+        this.root.querySelectorAll<HTMLElement>('.pop').forEach((p) => { p.hidden = p.dataset.for !== pop; });
+        this.root.querySelectorAll<HTMLElement>('.chip').forEach((c) => c.classList.toggle('on', c.dataset.pop === pop));
+      }
     };
-    this.root.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => (b.onclick = () => { mode = b.dataset.mode as Mode; keep('tsc:mode', mode); paint(); }));
+    addEventListener('tsc:lang', paint);
+    // Picking an answer moves on to the next step that wants one (or closes the steps, leaving the name and the button).
+    const next = (after: Step) => {
+      if (v === 3) { pop = null; return; }
+      if (v === 0) return;
+      open = after === 'mode' ? 'foe' : null;
+      if (!open) (foe === 'join' ? codeIn : name).focus({ preventScroll: true });
+    };
+    this.root.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => (b.onclick = () => { mode = b.dataset.mode as Mode; keep('tsc:mode', mode); next('mode'); paint(); }));
     this.root.querySelectorAll<HTMLElement>('[data-foe]').forEach((b) => (b.onclick = () => {
-      foe = b.dataset.foe as typeof foe; keep('tsc:foe', foe); paint();
-      if (foe === 'join') this.q<HTMLInputElement>('#code').focus();
+      foe = b.dataset.foe as Foe; keep('tsc:foe', foe); next('foe'); paint();
+      if (foe === 'join') codeIn.focus({ preventScroll: true });
     }));
+    this.root.querySelectorAll<HTMLElement>('[data-open]').forEach((t) => (t.onclick = () => {
+      const s = t.dataset.open as Step;
+      if (s === 'mode' && foe === 'join') return;
+      open = open === s ? null : s; paint();
+    }));
+    this.root.querySelectorAll<HTMLElement>('[data-pop]').forEach((c) => (c.onclick = (e) => { e.stopPropagation(); const s = c.dataset.pop as Step; pop = pop === s ? null : s; paint(); }));
+    addEventListener('pointerdown', (e) => { if (pop && !(e.target as Element).closest('.pop, .chip')) { pop = null; paint(); } });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) { pop = null; paint(); } });
     paint();
-    const go = () => {
-      if (foe === 'bot') on.bot(who(), mode);
-      else if (foe === 'create') on.create(who(), mode);
-      else { const c = this.q<HTMLInputElement>('#code').value.trim().toUpperCase(); if (c.length === 4) on.join(who(), c); else { this.status('A room code has four characters.', true); this.q<HTMLInputElement>('#code').focus(); } }
+
+    // Away: each button plays its little piece (the wave breaks, the tentacles let go, the anchor is weighed) first.
+    const goBtn = this.q<HTMLButtonElement>('#go');
+    const launch = (act: () => void) => {
+      if (v === 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) { act(); return; }
+      goBtn.classList.add('going');
+      setTimeout(() => { goBtn.classList.remove('going'); act(); }, v === 3 ? 650 : 450);
     };
-    this.q<HTMLElement>('#go').onclick = go;
+    const go = () => {
+      if (foe === 'join') {
+        const c = codeIn.value.trim().toUpperCase();
+        if (c.length !== 4) { this.status('A room code has four characters.', true); codeIn.focus(); return; }
+        launch(() => on.join(who(), c));
+      } else launch(() => (foe === 'bot' ? on.bot(who(), mode) : on.create(who(), mode)));
+    };
+    goBtn.onclick = go;
     name.onkeydown = (e) => { if (e.key === 'Enter') go(); };
-    this.q<HTMLInputElement>('#code').onkeydown = (e) => { if (e.key === 'Enter') go(); };
-    this.pickFoe = (f) => { foe = f; paint(); };
+    codeIn.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    this.pickFoe = (f) => { foe = f; open = null; paint(); };
     if (!online) {
-      for (const sel of ['[data-foe=create]', '[data-foe=join]', '#code']) { const b = this.q<HTMLButtonElement>(sel); b.disabled = true; b.dataset.off = '1'; }
+      this.root.querySelectorAll<HTMLButtonElement>('[data-foe=create], [data-foe=join]').forEach((b) => { b.disabled = true; b.dataset.off = '1'; });
+      codeIn.disabled = true;
       this.status('Online rooms need a Firebase project — see docs/FIREBASE_SETUP.md.');
     }
   }
 
   show(v: boolean) { this.root.hidden = !v; if (v) { this.invite(false); this.busy(false); } }
-  private pickFoe: (f: 'bot' | 'create' | 'join') => void = () => {};
-  /** The room is open: the code takes the place of the name and the button. */
+  private pickFoe: (f: Foe) => void = () => {};
+  /** The room is open: its code takes the place of the steps, the name and the button. */
   private invite(on: boolean) {
     this.q<HTMLElement>('.invite').hidden = !on;
-    this.q<HTMLElement>('#stepGo .fields').hidden = on; this.q<HTMLElement>('#go').hidden = on;
-    this.q<HTMLElement>('#stepGo .num').hidden = on;
+    this.root.classList.toggle('inviting', on);
   }
   busy(b: boolean) { this.root.querySelectorAll<HTMLButtonElement>('button').forEach((x) => { if (!x.dataset.off && !x.dataset.keep) x.disabled = b; }); }
   status(text: string, err = false) { const s = this.q<HTMLElement>('.status'); s.textContent = text; s.classList.toggle('err', err); }
-  /** The room is open: show its code in place of the join row, with ways to pass it on. */
+  /** The room is open: show its code, with ways to pass it on. */
   showCode(code: string) {
     this.q<HTMLElement>('.drums').innerHTML = [...code].map((c) => `<span>${c}</span>`).join('');
     const link = `${location.origin}/?join=${code}`;
