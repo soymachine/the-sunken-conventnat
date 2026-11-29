@@ -39,6 +39,14 @@
   "fadeIn": 0,
   "fadeOut": 0
  },
+ "click": {
+  "file": "click.mp3",
+  "start": 0.169,
+  "end": 0.297,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
  "coin": {
   "file": "coin.wav",
   "start": 0.309,
