@@ -234,6 +234,8 @@ class Mast:
         m.name, m.x, m.foot, m.top, m.rake = name, x, foot, top, math.radians(rake)
     def at(m, z, dx=0.0): return Vector((m.x - (z - m.foot) * math.tan(m.rake) + dx, 0, z))
 
+BRACE = math.radians(-24)   # yards braced round off the beam, so the square sails show their faces to the camera above
+
 def square_mast(H, name, u, top, w, sails=3, rake=0.0, r=0.0095):
     """A square-rigged mast: lower mast, topmast and topgallant, with a top and crosstrees, three yards and the
     sails hung from them (course, topsail, topgallant), bellied forward."""
@@ -247,16 +249,23 @@ def square_mast(H, name, u, top, w, sails=3, rake=0.0, r=0.0095):
     box(f'{name}_platform', m.at(c1), (0.034, 0.05, 0.004), 'wood')
     box(f'{name}_trees', m.at(c2), (0.018, 0.032, 0.003), 'wood')
     yards = [(c1 - 0.025, w), (c2 - 0.022, w * 0.78), (top - 0.03, w * 0.56)]
+    # Bracing turns every yard and its sail about the mast, a little more on the upper ones.
+    def braced(p, k):
+        c = m.at(p.z)
+        a = BRACE * (1 + 0.08 * k)
+        d = Vector((p.x - c.x, p.y, 0))
+        return Vector((c.x + d.x * math.cos(a) - d.y * math.sin(a), d.x * math.sin(a) + d.y * math.cos(a), p.z))
     for k, (z, hw) in enumerate(yards):
         a = m.at(z, 0.007)
-        rod(f'{name}_yard{k}', a + Vector((0, -hw, 0)), a + Vector((0, hw, 0)), 0.0042 - k * 0.0008, 'spar', r2=0.003 - k * 0.0006)
+        rod(f'{name}_yard{k}', braced(a + Vector((0, -hw, 0)), k), braced(a + Vector((0, hw, 0)), k), 0.0042 - k * 0.0008, 'spar', r2=0.003 - k * 0.0006)
     feet = [(d + 0.04, w * 0.96), (yards[0][0] + 0.012, w * 0.94), (yards[1][0] + 0.01, w * 0.74)]
     first = 3 - sails
     for k in range(first, 3):
         (zt, wt), (zf, wf) = yards[k], feet[k]
         ht, hf = m.at(zt - 0.004, 0.012), m.at(zf, 0.012)
-        sail(f'{name}_sail{k}', [hf + Vector((0, -wf, 0)), ht + Vector((0, -wt * 0.97, 0)), ht + Vector((0, wt * 0.97, 0)), hf + Vector((0, wf, 0))],
-             belly=0.02 - k * 0.004, way=(1, 0, 0), nu=10, nv=8, panels=8 - 2 * k)
+        a = BRACE * (1 + 0.08 * k)
+        sail(f'{name}_sail{k}', [braced(p, k) for p in (hf + Vector((0, -wf, 0)), ht + Vector((0, -wt * 0.97, 0)), ht + Vector((0, wt * 0.97, 0)), hf + Vector((0, wf, 0)))],
+             belly=0.02 - k * 0.004, way=(math.cos(a), math.sin(a), 0), nu=10, nv=8, panels=8 - 2 * k)
     m.c1, m.c2 = c1, c2
     return m
 

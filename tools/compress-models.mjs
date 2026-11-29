@@ -14,9 +14,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 let before = 0, after = 0;
 // The gull is left alone: its wings are bent vertex by vertex, which needs plain float positions.
 const SKIP = new Set(['gull.glb']);
-// Also the fleet built in Blender, kept in its own folder while it is compared (?ships=blender).
-const files = [...readdirSync(dir), ...readdirSync(join(dir, 'blender')).map((f) => join('blender', f))];
-for (const f of files.filter((f) => f.endsWith('.glb') && !SKIP.has(f))) {
+for (const f of readdirSync(dir).filter((f) => f.endsWith('.glb') && !SKIP.has(f))) {
   const p = join(dir, f), b = statSync(p).size;
   const doc = await io.read(p);
   await doc.transform(reorder({ encoder: MeshoptEncoder }), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));

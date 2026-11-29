@@ -250,8 +250,7 @@ export function loadShipModels(): Promise<number> { return shipsLoading ??= load
 async function loadShips(): Promise<number> {
   const loader = gltfLoader();
   await Promise.all((Object.keys(SPECS) as Kind[]).map(async (kind) => {
-    // ?ships=blender tries the fleet built in Blender (tools/build_ships.py), kept apart while it is compared.
-    const url = `/models/${new URLSearchParams(location.search).get('ships') === 'blender' ? 'blender/' : ''}${kind}.glb`;
+    const url = `/models/${kind}.glb`;
     try {
       const head = await fetch(url, { method: 'HEAD' });
       if (!head.ok || (head.headers.get('content-type') || '').includes('html')) return;
