@@ -250,7 +250,8 @@ export function loadShipModels(): Promise<number> { return shipsLoading ??= load
 async function loadShips(): Promise<number> {
   const loader = gltfLoader();
   await Promise.all((Object.keys(SPECS) as Kind[]).map(async (kind) => {
-    const url = `/models/${kind}.glb`;
+    // ?ships=blender tries the fleet built in Blender (tools/build_ships.py), kept apart while it is compared.
+    const url = `/models/${new URLSearchParams(location.search).get('ships') === 'blender' ? 'blender/' : ''}${kind}.glb`;
     try {
       const head = await fetch(url, { method: 'HEAD' });
       if (!head.ok || (head.headers.get('content-type') || '').includes('html')) return;
@@ -287,8 +288,10 @@ export function buildShip(kind: Kind, len: number): ShipModel {
     const o = external.clone(true);
     // Models prepared with tools/prepare_ship.py carry their measurements: hull exactly 1.0 long and
     // centred, bow towards +X, waterline at height 0, and the deck height in `extras`.
-    let prepared: { hull?: number; deck?: number } | null = null;
+    let prepared: { hull?: number; deck?: number; clean?: number } | null = null;
     o.traverse((n) => { if (n.userData?.hull) prepared = n.userData as { hull: number; deck: number }; });
+    // Models built in Blender (tools/build_ships.py) bring their own decks and strakes: nothing is painted over them.
+    const clean = !!(prepared as { clean?: number } | null)?.clean;
     let deckY = s.depth;
     if (prepared) {
       const k = len * 0.94;
@@ -316,7 +319,7 @@ export function buildShip(kind: Kind, len: number): ShipModel {
       const im = src.map ? mat(0xffffff, 0, src.map) : m.geometry.attributes.color ? mat(0xffffff) : mat(src.color ? src.color.getHex() : s.hull);
       if (m.geometry.attributes.color) im.vertexColors = true;
       (im.uniforms.uToRoot.value as THREE.Matrix4).multiplyMatrices(rootInv, m.matrixWorld);
-      if (deckMode && deckH !== undefined && dk && !/sail|flag|crate|cannon|barrel|gun/i.test(m.name)) {
+      if (deckMode && !clean && deckH !== undefined && dk && !/sail|flag|crate|cannon|barrel|gun/i.test(m.name)) {
         (im.uniforms.uDeck.value as THREE.Vector3).set(dk.lo, dk.hi, 1);
         (im.uniforms.uDeckColor.value as THREE.Color).setHex(dk.color);
         const bd = BAND[kind];
@@ -334,7 +337,11 @@ export function buildShip(kind: Kind, len: number): ShipModel {
     // Cargo the game can take away one crate at a time: nodes crate_0, crate_1… from stern to bow.
     const crates: THREE.Object3D[] = [];
     for (let i = 0; o.getObjectByName('crate_' + i); i++) crates.push(o.getObjectByName('crate_' + i)!);
-    return { body, sails, mats, crates, deckY, gun };
+    // A steamer's funnel mouth, where its smoke rises: in the ship's own frame.
+    const fm = o.getObjectByName('funnel_mouth');
+    let funnel: THREE.Vector3 | undefined;
+    if (fm) { body.updateMatrixWorld(true); funnel = body.worldToLocal(fm.getWorldPosition(new THREE.Vector3())); }
+    return { body, sails, mats, crates, deckY, gun, funnel };
   }
 
   const h = loft(len, s);

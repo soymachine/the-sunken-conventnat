@@ -70,3 +70,14 @@ colour, and draws pale canvas as clean cloth.
 ### Compressed at build time
 
 `npm run build` runs `tools/compress-models.mjs`, which compresses every model in `dist/models` with meshopt (about a third of the size; `gull.glb` is left alone because its wings are bent vertex by vertex). The files here stay uncompressed so the tools above can keep editing them.
+
+## The fleet built in Blender (trial)
+
+`tools/build_ships.py` builds all six ships from code in Blender (no image-to-3D service):
+
+    blender -b --python tools/build_ships.py -- <kind> out.glb
+
+They are kept in `public/models/blender/` and the game uses them with `?ships=blender` (in the battle and in the
+3D Ships viewer), so they can be compared with the ones here. They carry `clean: 1` in the hull's extras (the game
+paints no deck over them), write COLOR_0 in linear light, and the ironclad marks its funnel mouth with an empty
+named `funnel_mouth`, where its smoke rises. A comparison sheet is in `docs/blender/flota_comparacion.png`.
