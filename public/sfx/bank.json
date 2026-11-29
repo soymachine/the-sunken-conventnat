@@ -1,8 +1,16 @@
 {
+ "bottleSplash": {
+  "file": "bottleSplash.mp3",
+  "start": 0.121,
+  "end": 1.225,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
  "bottleThrow": {
   "file": "bottleThrow.wav",
-  "start": 0.336,
-  "end": 1.48,
+  "start": 0.287,
+  "end": 0.705,
   "gain": 1,
   "fadeIn": 0,
   "fadeOut": 0
@@ -11,6 +19,14 @@
   "file": "cannon-fire-distant.mp3",
   "start": 0,
   "end": null,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0
+ },
+ "cardHover": {
+  "file": "cardHover.mp3",
+  "start": 0.286,
+  "end": 0.753,
   "gain": 1,
   "fadeIn": 0,
   "fadeOut": 0
