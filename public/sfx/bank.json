@@ -80,6 +80,24 @@
   "fadeIn": 0,
   "fadeOut": 0
  },
+ "musicBattle": {
+  "file": "musicBattle.mp3",
+  "start": 0,
+  "end": 60.056,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0,
+  "loop": true
+ },
+ "musicHome": {
+  "file": "musicHome.mp3",
+  "start": 0,
+  "end": 179.618,
+  "gain": 1,
+  "fadeIn": 0,
+  "fadeOut": 0,
+  "loop": true
+ },
  "paper": {
   "file": "paper.wav",
   "start": 0.94,
