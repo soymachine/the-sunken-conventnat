@@ -10,6 +10,8 @@ export interface LobbyHandlers {
   bot(name: string, mode: Mode): void;
   create(name: string, mode: Mode): void;
   join(name: string, code: string): void;
+  /** The sound, for the port's settings: whether it is off, the channel volumes, and changing them. */
+  sound?: { muted(): boolean; toggle(): boolean; vol(): Record<string, number>; setVol(k: 'music' | 'sfx' | 'ambience' | 'ui', v: number): void };
 }
 
 export class Lobby {
@@ -23,7 +25,14 @@ export class Lobby {
     this.root.innerHTML = `
       <div class="hero" aria-hidden="true"><div class="art"></div></div>
       <h1 class="logoBox"><img src="/ui/home_logo.webp" alt="The Sunken Covenant — a naval strategy game" draggable="false"></h1>
-      <div class="langPick" role="radiogroup" aria-label="Language" translate="no"><button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button></div>
+      <div class="accountBar setBar"><button type="button" class="plate" id="homeSet" data-keep="1" aria-expanded="false" aria-controls="homeMenu">Settings</button></div>
+      <div class="homeMenu" id="homeMenu" hidden>
+        <p class="opt">Language</p>
+        <div class="seg" role="radiogroup" aria-label="Language" translate="no"><button type="button" data-keep="1" data-lang="en">English</button><button type="button" data-keep="1" data-lang="es">Español</button></div>
+        <p class="opt">Sound</p>
+        <div class="seg" role="radiogroup" aria-label="Sound"><button type="button" data-keep="1" data-snd="on">On</button><button type="button" data-keep="1" data-snd="off">Off</button></div>
+        <div class="vols">${[['music', 'Music'], ['sfx', 'Effects'], ['ambience', 'Ambience'], ['ui', 'Interface']].map(([k, n]) => `<label><span>${n}</span><input type="range" min="0" max="1" step="0.05" data-vol="${k}" aria-label="${n}"></label>`).join('')}</div>
+      </div>
       <div class="dock">
         <div class="steps">
           <section class="step" id="stepMode">
@@ -63,9 +72,23 @@ export class Lobby {
         <button type="button" class="ghost" id="ships3d">3D Ships</button>
         <span class="version">Version ${__APP_VERSION__} · <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms</a> · <a href="/credits.html" target="_blank" rel="noopener">Credits</a></span>
       </footer>`;
-    const paintLang = () => this.root.querySelectorAll<HTMLElement>('.langPick button').forEach((b) => b.classList.toggle('on', b.dataset.lang === getLang()));
-    this.root.querySelectorAll<HTMLElement>('.langPick button').forEach((b) => (b.onclick = () => { setLang(b.dataset.lang as Lang); paintLang(); }));
-    paintLang();
+    // Settings: the language and the sound, in a panel that drops from the plate in the top right corner.
+    const menu = this.q<HTMLElement>('#homeMenu'), setBtn = this.q<HTMLElement>('#homeSet');
+    const paintSet = () => {
+      this.root.querySelectorAll<HTMLElement>('[data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === getLang()));
+      const muted = on.sound?.muted() ?? false;
+      this.root.querySelectorAll<HTMLElement>('[data-snd]').forEach((b) => b.classList.toggle('on', (b.dataset.snd === 'off') === muted));
+      const vol = on.sound?.vol() ?? {};
+      this.root.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((i) => { i.value = String(vol[i.dataset.vol!] ?? 1); i.disabled = muted; });
+    };
+    const openSet = (open: boolean) => { menu.hidden = !open; setBtn.setAttribute('aria-expanded', String(open)); if (open) paintSet(); };
+    setBtn.onclick = (e) => { e.stopPropagation(); openSet(menu.hidden === true); };
+    addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target as Node) && e.target !== setBtn) openSet(false); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) openSet(false); });
+    this.root.querySelectorAll<HTMLElement>('[data-lang]').forEach((b) => (b.onclick = () => { setLang(b.dataset.lang as Lang); paintSet(); }));
+    this.root.querySelectorAll<HTMLElement>('[data-snd]').forEach((b) => (b.onclick = () => { if ((b.dataset.snd === 'off') !== (on.sound?.muted() ?? false)) on.sound?.toggle(); paintSet(); }));
+    this.root.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((i) => (i.oninput = () => on.sound?.setVol(i.dataset.vol as 'music', +i.value)));
+    paintSet();
     this.q<HTMLElement>('#howLink').onclick = () => openHowTo();
     this.q<HTMLElement>('#ships3d').onclick = () => void openShipViewer();
     const name = this.q<HTMLInputElement>('#capName');

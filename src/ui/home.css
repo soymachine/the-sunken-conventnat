@@ -106,3 +106,23 @@
 }
 @media (prefers-reduced-motion: reduce) { #lobby.home .logoBox img, #lobby.home .hero .art, #lobby.home .dock, #lobby.home .sail::after { animation: none; } }
 #lobby.home #code::placeholder { letter-spacing: .12em; font-size: 13px; }
+
+/* ---------- the port's settings: a wooden board in the top right corner, like the account's on the left ---------- */
+#lobby.home .accountBar.setBar { left: auto; right: 16px; margin: 0 -6px 0 0; padding: 12px 10px; }
+#lobby.home .setBar .plate[aria-expanded="true"] { border-image: url('/ui/acct/plate_hot.webp') 46 74 fill / 8px 13px stretch; color: #1e1206; }
+#lobby.home .homeMenu { position: fixed; z-index: 6; top: 72px; right: 20px; width: 300px; padding: 14px 18px 16px;
+  background: linear-gradient(180deg, rgba(28, 21, 13, .95), rgba(14, 11, 7, .96)); border: 1px solid rgba(176, 141, 60, .6); border-radius: 6px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 230, 170, .12); animation: homeMenuIn .22s cubic-bezier(.2, .8, .3, 1.1); transform-origin: 90% 0; }
+#lobby.home .homeMenu[hidden] { display: none; }
+@keyframes homeMenuIn { from { opacity: 0; transform: translateY(-8px) scale(.97); } }
+#lobby.home .homeMenu .opt { margin: 10px 0 6px; font: 700 10.5px var(--label); letter-spacing: .2em; text-transform: uppercase; color: var(--amber); }
+#lobby.home .homeMenu .opt:first-child { margin-top: 0; }
+#lobby.home .homeMenu .seg { display: flex; gap: 6px; }
+#lobby.home .homeMenu .seg button { flex: 1; padding: 7px 4px; cursor: pointer; font: 700 11px var(--label); letter-spacing: .12em; text-transform: uppercase; color: #e8d6ad;
+  background: rgba(255, 236, 190, .04); border: 1px solid rgba(176, 141, 60, .35); border-radius: 3px; transition: background .2s, border-color .2s, color .2s; }
+#lobby.home .homeMenu .seg button:hover { border-color: rgba(217, 164, 65, .75); }
+#lobby.home .homeMenu .seg button.on { color: #f0d489; background: rgba(217, 164, 65, .16); border-color: var(--amber); box-shadow: inset 0 0 0 1px rgba(217, 164, 65, .45); }
+#lobby.home .homeMenu .vols { display: grid; gap: 6px; margin-top: 12px; }
+#lobby.home .homeMenu .vols label { display: grid; grid-template-columns: 86px 1fr; align-items: center; gap: 10px; font: 700 10px var(--label); letter-spacing: .12em; text-transform: uppercase; color: #c9b48a; }
+#lobby.home .homeMenu .vols input { width: 100%; accent-color: var(--amber); cursor: pointer; }
+#lobby.home .homeMenu .vols input:disabled { opacity: .35; cursor: default; }

@@ -168,6 +168,13 @@ const tutorial = new Tutorial((side) => {
 // The note also follows what changes between redraws (the turn ribbon passing, a card rising).
 setInterval(() => { if (session && tutorial.active) tutorial.update(c); }, 400);
 const lobby = new Lobby({
+  // The port's settings share the sound with the battle's: the HUD's menu is told of any change.
+  sound: {
+    muted: () => sfx.muted,
+    toggle: () => { const m = sfx.toggle(); hud.setPrefs(sfx.muted, scene.getQuality(), sfx.vol, scene.getStyle()); return m; },
+    vol: () => ({ ...sfx.vol }),
+    setVol: (k, v) => { sfx.setVolume(k, v); hud.setPrefs(sfx.muted, scene.getQuality(), sfx.vol, scene.getStyle()); },
+  },
   bot: (name, mode) => { lastBot = { name, mode }; void start(new LocalSession(mode, 700, Math.random, true), name); },
   create: async (name, mode) => {
     lobby.busy(true);
