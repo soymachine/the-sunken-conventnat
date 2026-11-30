@@ -82,17 +82,3 @@ light, brace the square sails' yards round (`BRACE`) so their faces show to the 
 marks its funnel mouth with an empty named `funnel_mouth`, where its smoke rises. The earlier Meshy models, and the
 notes above about preparing them, are in git history (before 0.53.0). A before-and-after sheet is in
 `docs/blender/flota_comparacion.png`.
-
-## The ironclad generated in Magnific (0.54.0)
-
-`ironclad.glb` is no longer the Blender build: it was generated with the Magnific MCP (an image of a low-poly casemate
-ironclad, then image-to-3D with Tripo's low-poly engine, about 6,000 faces). Its source, turned so its length lies
-along X with the bow towards −X, is `models/ironclad.glb`. It was prepared with:
-
-    python tools/prepare_ship.py -- models/ironclad.glb out.glb --squares 3 --bow=-x --beam 0.72 --height 1.25 --waterline 0.55
-    python3 tools/flatten_colors.py out.glb out.glb --colors 8
-    python tools/refit_ironclad.py -- out.glb out.glb
-    python tools/refit_guns.py -- out.glb public/models/ironclad.glb --x 0.28 --deck 0.016 --scale 1.0 --turret
-
-It does not carry `clean: 1`, so the game paints its low deck band the iron grey of `DECK.ironclad`. The Blender
-ironclad can still be rebuilt with `tools/build_ships.py`.
