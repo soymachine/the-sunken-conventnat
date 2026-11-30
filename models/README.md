@@ -1,5 +1,8 @@
 # Source ship models
 
+`ironclad.glb` here is now the Magnific (Tripo) model the game's ironclad is made from: see `public/models/README.md`.
+The others are the Meshy originals.
+
 The models as they came out of Meshy, kept so the game's versions can be rebuilt. The game loads the
 prepared copies in `public/models/`, made with:
 
