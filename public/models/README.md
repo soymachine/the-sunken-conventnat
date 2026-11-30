@@ -82,3 +82,15 @@ light, brace the square sails' yards round (`BRACE`) so their faces show to the 
 marks its funnel mouth with an empty named `funnel_mouth`, where its smoke rises. The earlier Meshy models, and the
 notes above about preparing them, are in git history (before 0.53.0). A before-and-after sheet is in
 `docs/blender/flota_comparacion.png`.
+
+## Deck guns reviewed (0.54.0)
+
+- The Ship of the Line's and the frigate's long gun moved from the waist, where the courses and the bulwark hid it,
+  to the forecastle, on a low wooden platform (`deck_gun(..., raised=)`) that lifts it clear of the bulwark. Its
+  height is measured on the built hull (`surface_z`) rather than taken from the hull's deck line.
+- Every long gun is a quarter of a square long (was a fifth), so it still reads at play distance.
+- The ironclad's turret is a riveted drum with a bevelled roof, a sighting hood and a gun port, and a Dahlgren
+  gun run well out of it. The pilot house and ventilators moved aft, out of the gun's swing, and the turret sits a
+  little forward so the gun clears the funnel when trained aft.
+
+A sheet of the six guns up close is in `docs/blender/canones_revisados.png`.
