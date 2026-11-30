@@ -25,7 +25,7 @@ C = {
     'brass': 0xb08d3c, 'window': 0x2a3a3c, 'roof': 0x4a3020,
     'black': 0x1d1915, 'ochre': 0xa8783a, 'copper': 0x5a3a26, 'gilt': 0x9a7a38,
     'tan': 0x9a6e40, 'tan2': 0x7e5a34, 'crate': 0x8a6a3a, 'crate2': 0x5e4426,
-    'iron2': 0x4c4d4f, 'iron3': 0x2c2d2f, 'funnel': 0x1a1a1a,
+    'iron2': 0x4c4d4f, 'iron3': 0x2c2d2f, 'funnel': 0x1a1a1a, 'ring': 0x55544f, 'bore': 0x0a0908, 'carriage': 0x7a3a22,
 }
 C = {k: rgb(v) for k, v in C.items()}
 KEY = lambda key: (lambda c, n: key)
@@ -299,27 +299,93 @@ def shrouds(H, m, at_z, n=2, spread=0.025):
         box(f'chains_{m.name}_{side}', (m.x - 0.005, side * (H.width(u0, H.top(u0) - 0.01) + 0.004), H.top(u0) - 0.01), (0.05, 0.005, 0.005), 'wood')
 
 # ---------- the deck gun ----------
-def deck_gun(at, turret=False):
-    at = Vector(at)
-    if not turret:
-        disc('gun_turntable', at + Vector((0, 0, 0.003)), 0.026, 0.006, 'wood')
-    pivot = bpy.data.objects.new('cannon', None); scene.collection.objects.link(pivot)
-    pivot.location = at + Vector((0, 0, 0.006))
-    if turret:
-        disc('cannon_turret', (0, 0, 0.016), 0.04, 0.032, lambda c, n: 'iron3' if n.z > 0.5 else 'iron2', segs=20, parent=pivot)
-        barrel_z, length, r = 0.018, 0.075, 0.009
-    else:
-        box('cannon_carriage', (0, 0, 0.008), (0.03, 0.022, 0.014), 'wood', parent=pivot)
-        barrel_z, length, r = 0.02, 0.05, 0.0075
-    barrel = bpy.data.objects.new('barrel', None); scene.collection.objects.link(barrel)
-    barrel.parent = pivot; barrel.location = (0, 0, barrel_z)
+def lathe(name, profile, keys, segs=16, parent=None):
+    """A turned shape along +X: profile [(x, r)], keys[i] colours the band from point i to i+1; both ends capped."""
     bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=r, radius2=r * 0.74, depth=length)
-    bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 2, 3, 'Y'), verts=bm.verts)
-    bmesh.ops.translate(bm, vec=(length / 2 - 0.013, 0, 0), verts=bm.verts)
-    obj('cannon_barrel', bm, KEY('iron'), parent=barrel)
+    rings = [[bm.verts.new((x, r * math.cos(a), r * math.sin(a))) for a in (2 * math.pi * k / segs for k in range(segs))] for x, r in profile]
+    band = bm.faces.layers.int.new('band')
+    for i in range(len(rings) - 1):
+        for k in range(segs):
+            f = bm.faces.new((rings[i][k], rings[i][(k + 1) % segs], rings[i + 1][(k + 1) % segs], rings[i + 1][k]))
+            f[band] = i
+    f = bm.faces.new(list(reversed(rings[0]))); f[band] = -1
+    f = bm.faces.new(rings[-1]); f[band] = -2
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bands = [f[band] for f in bm.faces]
+    o = obj(name, bm, KEY('iron'), parent=parent, smooth=True)
+    col = o.data.color_attributes['Col']
+    for p, b in zip(o.data.polygons, bands):
+        k = keys[0] if b == -1 else keys[-1] if b == -2 else keys[b]
+        for li in p.loop_indices: col.data[li].color = C[k]
+    return o
+
+# The long gun of the wooden ships: a cast-iron barrel with its reinforce rings, muzzle swell and cascabel, on a
+# truck carriage (stepped cheeks, axletrees, four trucks, a quoin under the breech), on a pivot ring set in the deck.
+# Drawn at one size and scaled so it reads the same on every ship: `ship_len` is the ship's length in squares.
+BARREL = [(-0.0262, 0.0), (-0.0262, 0.0016), (-0.0248, 0.0026), (-0.0232, 0.0026), (-0.0226, 0.0016), (-0.0214, 0.0042),
+          (-0.0208, 0.0068), (-0.0196, 0.0074), (-0.0188, 0.0074), (-0.0184, 0.0069), (-0.004, 0.0066), (-0.004, 0.0062),
+          (-0.0032, 0.0065), (-0.0024, 0.0062), (0.0096, 0.0057), (0.0104, 0.006), (0.0112, 0.0054), (0.0296, 0.0046),
+          (0.032, 0.0048), (0.0344, 0.0058), (0.0362, 0.006), (0.0368, 0.0053), (0.0368, 0.0026)]
+BARREL_KEYS = ['iron'] * 5 + ['iron', 'ring', 'ring', 'ring', 'iron', 'iron', 'ring', 'ring', 'iron', 'ring', 'ring', 'iron',
+               'iron', 'iron', 'ring', 'ring', 'iron', 'bore']
+MUZZLE_X = 0.0368
+
+def deck_gun(at, turret=False, ship_len=3):
+    at = Vector(at)
+    pivot = bpy.data.objects.new('cannon', None); scene.collection.objects.link(pivot)
+    if turret:
+        pivot.location = at + Vector((0, 0, 0.006))
+        disc('cannon_turret', (0, 0, 0.016), 0.04, 0.032, lambda c, n: 'iron3' if n.z > 0.5 else 'iron2', segs=20, parent=pivot)
+        barrel = bpy.data.objects.new('barrel', None); scene.collection.objects.link(barrel)
+        barrel.parent = pivot; barrel.location = (0, 0, 0.018)
+        bm = bmesh.new()
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=0.009, radius2=0.0067, depth=0.075)
+        bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 2, 3, 'Y'), verts=bm.verts)
+        bmesh.ops.translate(bm, vec=(0.0245, 0, 0), verts=bm.verts)
+        obj('cannon_barrel', bm, KEY('iron'), parent=barrel)
+        muzzle = bpy.data.objects.new('muzzle', None); scene.collection.objects.link(muzzle)
+        muzzle.parent = barrel; muzzle.location = (0.062, 0, 0)
+        return
+    g = 0.21 / (0.063 * 0.94 * ship_len)   # the barrel is about a fifth of a square long on every ship
+    # The pivot ring in the deck: a wooden disc with a brass rail round it.
+    disc('gun_turntable', at + Vector((0, 0, 0.0018 * g)), 0.027 * g, 0.0036 * g, 'wood', segs=24)
+    disc('gun_ring', at + Vector((0, 0, 0.0038 * g)), 0.0275 * g, 0.0008 * g, 'brass', segs=24)
+    disc('gun_ring_in', at + Vector((0, 0, 0.0039 * g)), 0.024 * g, 0.0009 * g, 'wood', segs=24)
+    pivot.location = at + Vector((0, 0, 0.0042 * g))
+    pivot.scale = (g, g, g)
+    # The carriage, in the pivot's frame (barrel along +X, deck at z = 0).
+    bm = bmesh.new()
+    def add_box(c, s):
+        v = bmesh.ops.create_cube(bm, size=1.0)['verts']
+        bmesh.ops.scale(bm, vec=s, verts=v); bmesh.ops.translate(bm, vec=c, verts=v)
+    # Cheeks: stepped down towards the breech, one each side.
+    STEPS = [(0.0165, 0.0225), (0.0045, 0.0185), (-0.0065, 0.0148), (-0.0165, 0.0112), (-0.0225, 0.0082)]
+    for side in (-1, 1):
+        prev = 0.0185
+        for x0, z1 in STEPS:
+            x1 = prev
+            add_box(((x0 + x1) / 2, side * 0.0092, (0.0036 + z1) / 2), (x1 - x0, 0.0034, z1 - 0.0036))
+            prev = x0
+    add_box((0.0145, 0, 0.0052), (0.0052, 0.0188, 0.0036))        # front axletree
+    add_box((-0.019, 0, 0.0052), (0.0052, 0.0188, 0.0036))        # rear axletree
+    add_box((-0.0005, 0, 0.0048), (0.026, 0.015, 0.0022))         # the bed
+    add_box((-0.016, 0, 0.0083), (0.009, 0.0085, 0.0034))         # the quoin under the breech
+    carriage = obj('cannon_carriage', bm, KEY('carriage'), parent=pivot)
+    # Trucks (wooden wheels) with iron hubs, and the iron capsquares over the trunnions.
+    for x, r in ((0.0145, 0.0046), (-0.019, 0.0041)):
+        for side in (-1, 1):
+            rod(f'truck_{x}_{side}', (x, side * 0.0108, r), (x, side * 0.0142, r), r, 'spar', segs=14, parent=pivot)
+            rod(f'hub_{x}_{side}', (x, side * 0.0141, r), (x, side * 0.0149, r), r * 0.35, 'iron', segs=8, parent=pivot)
+    for side in (-1, 1):
+        rod(f'capsquare_{side}', (-0.002, side * 0.0092, 0.0228), (0.002, side * 0.0092, 0.0228), 0.0022, 'iron', segs=10, parent=pivot)
+        rod(f'ringbolt_{side}', (0.017, side * 0.011, 0.012), (0.017, side * 0.0125, 0.012), 0.0014, 'iron', segs=6, parent=pivot)
+    # The barrel turns on its trunnions; the game pushes `barrel` back along X for the recoil.
+    barrel = bpy.data.objects.new('barrel', None); scene.collection.objects.link(barrel)
+    barrel.parent = pivot; barrel.location = (0, 0, 0.0222)
+    lathe('cannon_barrel', BARREL, BARREL_KEYS, segs=18, parent=barrel)
+    rod('trunnions', (0, -0.0094, 0), (0, 0.0094, 0), 0.0021, 'iron', segs=10, parent=barrel)
     muzzle = bpy.data.objects.new('muzzle', None); scene.collection.objects.link(muzzle)
-    muzzle.parent = barrel; muzzle.location = (length - 0.013, 0, 0)
+    muzzle.parent = barrel; muzzle.location = (MUZZLE_X, 0, 0)
 
 # ---------- shared details ----------
 def gunports(H, depth, us, size=(0.022, 0.016), key='port', lids=None):
@@ -383,7 +449,7 @@ def schooner():
     headsails([(ft, end, Vector((0.42, 0, 0.17)), 0.8), (ft, Vector((0.49, 0, 0.115)), Vector((0.27, 0, 0.14)), 0.78), (mt, ft + Vector((0, 0, -0.02)), None, 0)])
     for m in (fore, main): shrouds(H, m, m.top - 0.15)
     pennant('flag_main', main.at(main.top)); pennant('flag_fore', fore.at(fore.top), length=0.1)
-    deck_gun((0.04, 0, H.deck))
+    deck_gun((0.04, 0, H.deck), ship_len=3)
     return hull, H
 
 def cutter():
@@ -407,7 +473,7 @@ def cutter():
     headsails([(t1, end, Vector((0.48, 0, 0.18)), 0.82), (t2, Vector((0.49, 0, 0.14)), Vector((0.24, 0, 0.17)), 0.84)])
     shrouds(H, m, 0.6, n=3)
     pennant('flag', m.at(m.top), length=0.12)
-    deck_gun((-0.13, 0, H.deck))
+    deck_gun((-0.13, 0, H.deck), ship_len=2)
     return hull, H
 
 def frigate():
@@ -434,7 +500,7 @@ def frigate():
     pennant('flag', main.at(main.top), length=0.14)
     rod('ensign_staff', (-0.505, 0, H.top(0)), (-0.53, 0, H.top(0) + 0.07), 0.002, 'spar', segs=6)
     ensign('ensign', (-0.53, 0, H.top(0) + 0.068))
-    deck_gun((0.18 - 0.5 + 0.47, 0, H.deck))
+    deck_gun((0.15, 0, H.deck), ship_len=4)
     return hull, H
 
 def line():
@@ -465,7 +531,7 @@ def line():
     pennant('flag_fore', fore.at(fore.top), length=0.1)
     rod('ensign_staff', (-0.505, 0, H.top(0)), (-0.53, 0, H.top(0) + 0.08), 0.002, 'spar', segs=6)
     ensign('ensign', (-0.53, 0, H.top(0) + 0.078), w=0.06, h=0.038)
-    deck_gun((0.15, 0, H.deck))
+    deck_gun((0.15, 0, H.deck), ship_len=5)
     return hull, H
 
 def merchant():
@@ -497,7 +563,7 @@ def merchant():
     pennant('flag', main.at(main.top), length=0.12, key='band')
     rod('ensign_staff', (-0.505, 0, H.top(0)), (-0.53, 0, H.top(0) + 0.07), 0.002, 'spar', segs=6)
     ensign('ensign', (-0.53, 0, H.top(0) + 0.068))
-    deck_gun((0.36, 0, H.deck_z(0.86)))
+    deck_gun((0.36, 0, H.deck_z(0.86)), ship_len=3)
     return hull, H
 
 def ironclad():
@@ -552,7 +618,15 @@ def ironclad():
 hull, H = {'schooner': schooner, 'cutter': cutter, 'frigate': frigate, 'line': line, 'merchant': merchant, 'ironclad': ironclad}[KIND]()
 
 # ---------- one mesh for everything that does not move ----------
-keep = {'cannon', 'barrel', 'muzzle', 'cannon_carriage', 'cannon_barrel', 'cannon_turret'} | extra_keep
+keep = {'cannon', 'barrel', 'muzzle'} | extra_keep
+# The gun's parts become two meshes: what turns with the pivot (carriage), and what recoils (barrel).
+for parent, into in (('cannon', 'cannon_carriage'), ('barrel', 'cannon_barrel')):
+    parts = [o for o in scene.objects if o.type == 'MESH' and o.parent and o.parent.name == parent]
+    if len(parts) > 1:
+        bpy.ops.object.select_all(action='DESELECT')
+        for o in parts: o.select_set(True)
+        bpy.context.view_layer.objects.active = scene.objects[into]
+        bpy.ops.object.join()
 statics = [o for o in scene.objects if o.type == 'MESH' and o.name not in keep and o.parent is None]
 for o in statics:
     bpy.context.view_layer.objects.active = o
