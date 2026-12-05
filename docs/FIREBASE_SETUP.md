@@ -77,12 +77,8 @@ te empareja con otro capitán que esté buscando el mismo tipo de batalla y la m
 minuto, se ofrece jugar contra la máquina. Entre desconocidos las botellas solo llevan frases predefinidas y los
 nombres groseros se muestran como "Captain". Si el rival lleva 2 minutos desconectado, puedes reclamar la victoria.
 
-> **Importante:** `npm run deploy` solo publica la web. Cuando cambian las reglas (`database.rules.json`, por
-> ejemplo con la partida rápida), publícalas también:
->
-> ```bash
-> npx firebase-tools deploy --only database
-> ```
+`npm run deploy` publica la web **y** las reglas de la base de datos. Antes de compilar comprueba que
+`.env.local` está completo: si falta, se detiene con un aviso en lugar de publicar una web sin juego online.
 
 ## Actualizar cuando haya cambios nuevos
 
@@ -98,10 +94,47 @@ npm install
 npm run deploy
 ```
 
+## Publicación automática (GitHub Actions)
+
+Con esto no hace falta `npm run deploy`: cada vez que algo llega a la rama `main` de GitHub, el archivo
+`.github/workflows/deploy.yml` pasa los tests, compila el juego y publica la web y las reglas. Se configura una vez.
+
+### 1. Una cuenta de servicio (la "llave" con la que GitHub publica)
+
+1. Entra en <https://console.cloud.google.com/iam-admin/serviceaccounts> y elige el proyecto `the-sunken-covenant`.
+2. **Crear cuenta de servicio.** Nombre: `github-deploy`. Pulsa **Crear y continuar**.
+3. En **Rol**, busca y elige **Administrador de Firebase** (*Firebase Admin*). **Continuar → Listo.**
+4. Pulsa la cuenta recién creada → pestaña **Claves** → **Agregar clave → Crear clave nueva → JSON**. Se descarga
+   un archivo `.json`. **Esa sí es secreta:** no la subas a git ni la compartas; bórrala del ordenador al terminar.
+
+### 2. Los secretos en GitHub
+
+En <https://github.com/soymachine/the-sunken-conventnat/settings/secrets/actions> pulsa **New repository secret**
+seis veces:
+
+| Nombre | Valor |
+|---|---|
+| `FIREBASE_SERVICE_ACCOUNT` | el contenido entero del archivo `.json` del paso anterior |
+| `VITE_FIREBASE_API_KEY` | igual que en `.env.local` (`apiKey`) |
+| `VITE_FIREBASE_AUTH_DOMAIN` | `authDomain` |
+| `VITE_FIREBASE_PROJECT_ID` | `projectId` (`the-sunken-covenant`) |
+| `VITE_FIREBASE_APP_ID` | `appId` |
+| `VITE_FIREBASE_DATABASE_URL` | `databaseURL` |
+
+### 3. Usarlo
+
+- Fusiona los cambios en `main` (por ejemplo, aceptando un *pull request*). En la pestaña **Actions** del
+  repositorio verás el trabajo **Deploy**; en 3–5 minutos la web está actualizada.
+- Para publicar sin cambiar nada: **Actions → Deploy → Run workflow**.
+- Si sale en rojo, abre el trabajo: el paso que falla dice qué falta (un secreto, un test roto…). Si falla un test,
+  no se publica nada y la web sigue como estaba.
+
 ## Si algo falla
 
-- **El lobby dice "Online rooms need a Firebase project":** `.env.local` falta o está incompleto.
-  Rellénalo y repite `npm run deploy`.
+- **El lobby dice "Online rooms need a Firebase project"** ("Las salas online necesitan un proyecto de
+  Firebase"): la web se compiló sin `.env.local` (o sin `VITE_FIREBASE_DATABASE_URL`). Pasa, por ejemplo, al
+  clonar el repositorio en otra carpeta: `.env.local` no está en git. Créalo en la carpeta desde la que publicas
+  y repite `npm run deploy` (ahora se niega a publicar si falta).
 - **Se queda en "Hailing the room…" o da error de permisos:** el acceso anónimo no está habilitado
   (paso 1.2) o las reglas no se publicaron (repite `npm run deploy`).
 - **`databaseURL` no aparece en `firebaseConfig`:** crea primero la base de datos (paso 1.3) y vuelve

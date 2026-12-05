@@ -10,7 +10,7 @@
     "test": "vitest run",
     "emulators": "npx firebase-tools emulators:start --only auth,database --project demo-sunken-covenant",
     "dev:emu": "VITE_FIREBASE_EMULATOR=1 vite",
-    "deploy": "npm run build && node tools/keep-previous-assets.mjs && npx -y firebase-tools@latest deploy --only hosting"
+    "deploy": "node tools/check-env.mjs && npm run build && node tools/keep-previous-assets.mjs && npx -y firebase-tools@latest deploy --only hosting,database"
   },
   "dependencies": {
     "@fontsource/cinzel": "^5.3.0",
