@@ -94,6 +94,28 @@ rooms/<code>/meta/invite = <uid del rival reservado>
 
 **Esfuerzo:** 3–5 días. **Coste:** prácticamente cero (unas pocas lecturas/escrituras por partida).
 
+### Hecho (0.55.0)
+
+- **Partida rápida** en la portada (4.º rival). Cola `queue/<modo>/<uid>` con la versión `mayor.menor`; quien
+  encuentra a alguien esperando abre una sala reservada (`meta/invite`) y escribe su código en la entrada del
+  otro; si dos esperan a la vez, el más nuevo reclama al más antiguo. Al minuto se ofrece la máquina.
+  Código: `quickMatch()` en `src/net/firebase.ts`, panel en `src/ui/lobby.ts`.
+- **Reglas** (`database.rules.json`): cada uno escribe solo su entrada; `room` solo lo escribe una vez el anfitrión
+  de una sala reservada para ese uid; en una sala con `invite` solo se sienta el invitado; el anfitrión puede
+  retirar su sala mientras nadie se haya sentado; entradas de más de 10 minutos las puede borrar cualquiera.
+- **Abandono:** tras `FORFEIT_SECONDS` (120 s) sin el rival, aparece **Reclamar la victoria** (mensaje `forfeit`,
+  razón "rival left" en el Captain's Log). Vale para todas las partidas online.
+- **Entre desconocidos:** botellas con 8 frases predefinidas (`src/game/phrases.ts`); el navegador que recibe
+  convierte cualquier otro texto en "La botella solo traía agua de mar", y cambia un nombre grosero por "Captain".
+  La revancha entre desconocidos sigue siendo una sala reservada.
+- **Probado:** 26 casos hostiles de reglas en el emulador (todos rechazados o permitidos según lo esperado);
+  Playwright con 2, 3, 4 y 5 navegadores a la vez (siempre parejas, el impar sigue esperando); cancelar deja la
+  cola vacía; texto libre de un cliente modificado llega como agua de mar; reclamar la victoria tras 2 minutos.
+
+**Pendiente de la fase 1:** App Check (se activa en la consola de Firebase) y un aviso en la portada de
+"tienes una batalla en curso". Las victorias por abandono siguen siendo autodeclaradas, como el resto del registro:
+la fase 2 las verificará en el servidor.
+
 ## Fase 2 — Emparejamiento por nivel (requiere plan Blaze)
 
 Cuando haya suficientes jugadores y resultados fiables:

@@ -253,6 +253,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--amber); out
 .compose .row .plaque { flex: 1; white-space: nowrap; }
 .compose .count { display: block; text-align: right; margin-top: 3px; font: 600 10px var(--label); letter-spacing: .1em; color: #6b5233; white-space: nowrap; }
 .compose .plaque { padding: 9px 12px; font-size: 11px; }
+.compose [hidden] { display: none !important; }
+.compose .phrases { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.compose .phrase { padding: 6px 8px; cursor: pointer; text-align: left; font: italic 16px/1.2 var(--body); color: var(--ink); background: rgba(255, 250, 232, .35); border: 1px solid rgba(13, 11, 8, .3); border-radius: 3px; }
+.compose .phrase:hover, .compose .phrase:focus-visible { border-color: var(--wax); background: rgba(255, 250, 232, .6); outline: none; }
 .letter { position: absolute; inset: 0; display: grid; place-items: center; z-index: 8; background: rgba(13, 11, 8, .35); pointer-events: auto; }
 .letter .card { width: min(440px, 86vw); text-align: center; padding: 30px 40px 26px; transform-origin: 50% 0; }
 .letter.open .card { animation: unroll .7s cubic-bezier(.2, .8, .3, 1); }

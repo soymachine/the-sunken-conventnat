@@ -17,11 +17,15 @@ export interface LobbyHandlers {
   bot(name: string, mode: Mode): void;
   create(name: string, mode: Mode): void;
   join(name: string, code: string): void;
+  /** Look for any captain at sea (the quick match). */
+  quick(name: string, mode: Mode): void;
+  /** Call off the search. */
+  cancelQuick(): void;
   /** The sound, for the port's settings: whether it is off, the channel volumes, and changing them. */
   sound?: { muted(): boolean; toggle(): boolean; vol(): Record<string, number>; setVol(k: 'music' | 'sfx' | 'ambience' | 'ui', v: number): void };
 }
 
-type Foe = 'bot' | 'create' | 'join';
+type Foe = 'bot' | 'quick' | 'create' | 'join';
 type Step = 'mode' | 'foe';
 const MODES: { id: Mode; name: string; pic: string; text: string }[] = [
   { id: 'classic', name: 'Classic', pic: 'broadside', text: `16×16 charts, a fleet of 5 ships and ${TURN_SECONDS.classic} s a turn` },
@@ -29,14 +33,15 @@ const MODES: { id: Mode; name: string; pic: string; text: string }[] = [
 ];
 const FOES: { id: Foe; name: string; pic: string; text: string }[] = [
   { id: 'bot', name: 'The machine', pic: 'turn', text: 'Sail now, alone' },
+  { id: 'quick', name: 'Quick match', pic: 'fireship', text: 'Any captain at sea' },
   { id: 'create', name: 'Create a room', pic: 'spy', text: 'Invite a friend' },
   { id: 'join', name: 'Join a room', pic: 'sail', text: "With a friend's code" },
 ];
-const GO: Record<Foe, string> = { bot: 'Set sail', create: 'Open the room', join: 'Join the battle' };
+const GO: Record<Foe, string> = { bot: 'Set sail', quick: 'Find a rival', create: 'Open the room', join: 'Join the battle' };
 /** The words of the sentence (layout 3), written for each language rather than translated piece by piece. */
 const ORDER: Record<Lang, { a: string; b: string; c: string; cJoin: string; d: string; mode: Record<Mode, string>; foe: Record<Foe, string> }> = {
-  en: { a: 'Captain', b: 'sets sail for a', c: 'battle against', cJoin: 'joins', d: 'with the code', mode: { classic: 'Classic', blitz: 'Blitz', convoy: 'Convoy' }, foe: { bot: 'the machine', create: 'a friend (new room)', join: "a friend's room" } },
-  es: { a: 'El capitán', b: 'zarpa a una batalla', c: 'contra', cJoin: 'se une a', d: 'con el código', mode: { classic: 'Clásica', blitz: 'Rápida', convoy: 'Convoy' }, foe: { bot: 'la máquina', create: 'un amigo (sala nueva)', join: 'la sala de un amigo' } },
+  en: { a: 'Captain', b: 'sets sail for a', c: 'battle against', cJoin: 'joins', d: 'with the code', mode: { classic: 'Classic', blitz: 'Blitz', convoy: 'Convoy' }, foe: { bot: 'the machine', quick: 'any captain at sea', create: 'a friend (new room)', join: "a friend's room" } },
+  es: { a: 'El capitán', b: 'zarpa a una batalla', c: 'contra', cJoin: 'se une a', d: 'con el código', mode: { classic: 'Clásica', blitz: 'Rápida', convoy: 'Convoy' }, foe: { bot: 'la máquina', quick: 'cualquier capitán', create: 'un amigo (sala nueva)', join: 'la sala de un amigo' } },
 };
 
 const choice = (kind: 'mode' | 'foe', c: { id: string; name: string; pic: string; text: string }) =>
@@ -50,6 +55,13 @@ const INVITE = `<div class="invite" hidden>
   <div class="drums" aria-label="Room code"></div>
   <div class="inviteBtns"><button type="button" class="ghost" id="copyCode" data-keep="1">Copy code</button><button type="button" class="ghost" id="copyLink" data-keep="1">Copy invite link</button></div>
   <p class="link" id="inviteLink"></p>
+</div>`;
+// The quick match under way: the glass turning, how long, how many others are looking, and a way out.
+const SEEK = `<div class="seek" hidden>
+  <p class="num"><span>Quick match</span></p>
+  <p class="seekText">Scanning the horizon for a captain…</p>
+  <p class="seekMeta"><b class="seekTime">0:00</b> · <span class="seekCount"></span></p>
+  <div class="inviteBtns"><button type="button" class="ghost" id="seekCancel" data-keep="1">Call it off</button><button type="button" class="ghost" id="seekBot" data-keep="1" hidden>Play the machine instead</button></div>
 </div>`;
 const STATUS = '<p class="hStatus status" role="status"></p>';
 /** A collapsible step (layouts 1 and 2): its tab carries the number, the question and the answer given. */
@@ -90,23 +102,23 @@ export class Lobby {
       `<div class="dock">
         <div class="steps">
           <section class="step" id="stepMode"><p class="num"><i>1</i><span>Kind of battle</span></p>${modeChoices('two')}<p class="note">In a friend's room, its captain has already chosen.</p></section>
-          <section class="step" id="stepFoe"><p class="num"><i>2</i><span>Your rival</span></p>${foeChoices('three')}</section>
+          <section class="step" id="stepFoe"><p class="num"><i>2</i><span>Your rival</span></p>${foeChoices('four')}</section>
           <section class="step" id="stepGo"><p class="num"><i>3</i><span data-label="name">Captain's name</span></p><div class="fields">${CODE}${NAME}</div>
-            <button type="button" class="sail" id="go"><span class="goTxt"></span></button>${INVITE}</section>
+            <button type="button" class="sail" id="go"><span class="goTxt"></span></button>${INVITE}${SEEK}</section>
         </div>${STATUS}</div>`,
       // 1 · The accordion band.
       `<div class="dock m1"><div class="band">
         <div class="who"><p class="num"><span data-label="name">Captain's name</span></p><div class="fields">${CODE}${NAME}</div></div>
         ${acc('mode', 1, 'Kind of battle', `${modeChoices('two')}<p class="note">In a friend's room, its captain has already chosen.</p>`)}
-        ${acc('foe', 2, 'Your rival', foeChoices('three'))}
-        <div class="goBox">${GO_WAVE}</div>${INVITE}
+        ${acc('foe', 2, 'Your rival', foeChoices('four'))}
+        <div class="goBox">${GO_WAVE}</div>${INVITE}${SEEK}
       </div>${STATUS}</div>`,
       // 2 · The column of orders.
       `<div class="dock m2"><div class="col">
         <p class="num"><span data-label="name">Captain's name</span></p><div class="fields">${NAME}</div>
         ${acc('mode', 1, 'Kind of battle', `${modeChoices('list')}<p class="note">In a friend's room, its captain has already chosen.</p>`)}
         ${acc('foe', 2, 'Your rival', `${foeChoices('list')}<div class="codeBox">${CODE}</div>`)}
-        ${INVITE}<div class="goBox">${GO_RIBBON}</div>${STATUS}
+        ${INVITE}${SEEK}<div class="goBox">${GO_RIBBON}</div>${STATUS}
       </div></div>`,
       // 3 · The order in one sentence.
       `<div class="dock m3">
@@ -115,8 +127,8 @@ export class Lobby {
           <span data-w="c"></span> <button type="button" class="chip" data-pop="foe" aria-haspopup="true"><b data-val3="foe"></b><i>▾</i></button>
           <span data-w="d"></span> ${CODE}</p>
         <div class="pop" data-for="mode" hidden>${modeChoices('two')}</div>
-        <div class="pop" data-for="foe" hidden>${foeChoices('three')}</div>
-        <div class="goRow">${GO_ANCHOR}</div>${INVITE}${STATUS}</div>`,
+        <div class="pop" data-for="foe" hidden>${foeChoices('four')}</div>
+        <div class="goRow">${GO_ANCHOR}</div>${INVITE}${SEEK}${STATUS}</div>`,
     ];
     this.root.classList.add('home', `v${v}`);
     this.root.innerHTML = `
@@ -170,7 +182,7 @@ export class Lobby {
     const returning = kept('tsc:mode', '') !== '';
     let mode = (kept('tsc:mode', 'classic') === 'blitz' ? 'blitz' : 'classic') as Mode;
     let foe = kept('tsc:foe', 'bot') as Foe;
-    if (!online || !['bot', 'create', 'join'].includes(foe)) foe = 'bot';
+    if (!online || !['bot', 'quick', 'create', 'join'].includes(foe)) foe = 'bot';
     let open: Step | null = returning ? null : 'mode';
     let pop: Step | null = null;
 
@@ -239,25 +251,42 @@ export class Lobby {
         const c = codeIn.value.trim().toUpperCase();
         if (c.length !== 4) { this.status('A room code has four characters.', true); codeIn.focus(); return; }
         launch(() => on.join(who(), c));
-      } else launch(() => (foe === 'bot' ? on.bot(who(), mode) : on.create(who(), mode)));
+      } else launch(() => (foe === 'bot' ? on.bot(who(), mode) : foe === 'quick' ? on.quick(who(), mode) : on.create(who(), mode)));
     };
     goBtn.onclick = go;
     name.onkeydown = (e) => { if (e.key === 'Enter') go(); };
     codeIn.onkeydown = (e) => { if (e.key === 'Enter') go(); };
     this.pickFoe = (f) => { foe = f; open = null; paint(); };
+    this.q<HTMLElement>('#seekCancel').onclick = () => on.cancelQuick();
+    this.q<HTMLElement>('#seekBot').onclick = () => { on.cancelQuick(); on.bot(who(), mode); };
     if (!online) {
-      this.root.querySelectorAll<HTMLButtonElement>('[data-foe=create], [data-foe=join]').forEach((b) => { b.disabled = true; b.dataset.off = '1'; });
+      this.root.querySelectorAll<HTMLButtonElement>('[data-foe=quick], [data-foe=create], [data-foe=join]').forEach((b) => { b.disabled = true; b.dataset.off = '1'; });
       codeIn.disabled = true;
       this.status('Online rooms need a Firebase project — see docs/FIREBASE_SETUP.md.');
     }
   }
 
-  show(v: boolean) { this.root.hidden = !v; if (v) { this.invite(false); this.busy(false); } }
+  show(v: boolean) { this.root.hidden = !v; if (v) { this.invite(false); this.seek(null); this.busy(false); } }
   private pickFoe: (f: Foe) => void = () => {};
   /** The room is open: its code takes the place of the steps, the name and the button. */
   private invite(on: boolean) {
     this.q<HTMLElement>('.invite').hidden = !on;
     this.root.classList.toggle('inviting', on);
+  }
+  /**
+   * The quick match: `null` closes the panel; otherwise the seconds spent looking and how many other captains are
+   * waiting. After a while the machine is offered, so no one waits for ever.
+   */
+  seek(s: { secs: number; others: number } | null) {
+    const panel = this.q<HTMLElement>('.seek');
+    panel.hidden = !s;
+    this.root.classList.toggle('inviting', !!s);
+    if (!s) return;
+    const t = Math.floor(s.secs);
+    this.q('.seekTime').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    this.q('.seekCount').textContent = s.others === 0 ? 'no other captain is waiting' : s.others === 1 ? 'one other captain is waiting' : `${s.others} other captains are waiting`;
+    this.q('.seekText').textContent = s.secs < 60 ? 'Scanning the horizon for a captain…' : 'The sea is quiet. Keep watching, or sail against the machine meanwhile.';
+    this.q<HTMLElement>('#seekBot').hidden = s.secs < 60;
   }
   busy(b: boolean) { this.root.querySelectorAll<HTMLButtonElement>('button').forEach((x) => { if (!x.dataset.off && !x.dataset.keep) x.disabled = b; }); }
   status(text: string, err = false) { const s = this.q<HTMLElement>('.status'); s.textContent = text; s.classList.toggle('err', err); }

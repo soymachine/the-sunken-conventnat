@@ -9,6 +9,8 @@ export interface Session {
   mode: Mode;
   /** Room code for network games; undefined against the computer. */
   code?: string;
+  /** Online: a quick match between captains who do not know each other. */
+  stranger?: boolean;
   send(m: Msg): void;
   /** Start delivering messages (including any history) to `cb`. */
   listen(cb: (m: Msg) => void, onPresence?: (online: boolean) => void): void;

@@ -72,6 +72,18 @@ terminar imprime la dirección pública: `https://<tu-proyecto>.web.app`.
 4. Cada uno coloca su flota y gira el cabrestante **Ready**.
 5. Si alguien recarga la página, vuelve solo a su asiento (el código queda en la dirección, `#ABCD`).
 
+**Partida rápida (contra cualquiera):** elige **Partida rápida** como rival y pulsa **Buscar rival**. El juego
+te empareja con otro capitán que esté buscando el mismo tipo de batalla y la misma versión. Si nadie aparece en un
+minuto, se ofrece jugar contra la máquina. Entre desconocidos las botellas solo llevan frases predefinidas y los
+nombres groseros se muestran como "Captain". Si el rival lleva 2 minutos desconectado, puedes reclamar la victoria.
+
+> **Importante:** `npm run deploy` solo publica la web. Cuando cambian las reglas (`database.rules.json`, por
+> ejemplo con la partida rápida), publícalas también:
+>
+> ```bash
+> npx firebase-tools deploy --only database
+> ```
+
 ## Actualizar cuando haya cambios nuevos
 
 ```bash
@@ -101,6 +113,9 @@ npm run deploy
 ## Cómo funciona
 
 - Cada sala es `/rooms/{código}` con un registro de mensajes que solo se puede ampliar, nunca editar.
+- La partida rápida usa `/queue/{modo}/{uid}`: cada capitán solo escribe su propia entrada; otro capitán solo
+  puede escribir en ella el código de una sala **suya** reservada para él (`meta/invite`), y nadie más puede
+  sentarse en esa sala.
 - `database.rules.json` solo deja leer y escribir a los dos capitanes de la sala, y cada uno solo
   puede firmar mensajes como sí mismo.
 - La posición de tu flota **no sale de tu navegador** durante la partida: tu cliente responde a los
