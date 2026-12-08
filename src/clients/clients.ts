@@ -6,13 +6,13 @@ import { initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, browserLocalPersistence, browserPopupRedirectResolver, connectAuthEmulator, initializeAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, User } from 'firebase/auth';
 import { connectDatabaseEmulator, getDatabase, onValue, push, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { firebaseConfigured, firebaseOptions, useEmulator } from '../net/firebase';
+import { DEFAULT_TEMPLATES, Template } from './templates';
 
 interface Lead {
   name: string; url: string; devUrl: string; docsUrl: string; kind: string; fit: number; priority: string; stage: string;
   audience: string; revenue: string; exclusivity: string; requirements: string; process: string; fitNotes: string;
   contact: string; contactEmail: string; nextAction: string; nextDate: string; sources: string; notes?: string; updatedAt?: number;
 }
-interface Template { name: string; subject: string; body: string }
 interface LogEntry { t: number; text: string }
 
 const STAGES: [string, string][] = [
@@ -36,7 +36,7 @@ if (useEmulator) { connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableW
 
 let leads: Record<string, Lead> = {}, templates: Record<string, Template> = {}, logs: Record<string, Record<string, LogEntry>> = {};
 let open = '', tab: 'leads' | 'email' = 'leads', filter = { stage: '', kind: '', q: '' }, sort: 'fit' | 'name' | 'stage' | 'next' = 'fit', tplId = 'approach', tplLead = '';
-let unsub: (() => void)[] = [];
+let unsub: (() => void)[] = [], synced = false;
 
 onAuthStateChanged(auth, (u) => { unsub.forEach((f) => f()); unsub = []; if (u) watch(u); else login(); });
 
@@ -71,7 +71,18 @@ function watch(u: User) {
   // Draw once all three parts have arrived, then again on every change.
   const got = new Set<string>();
   const on = (k: string, set: (v: never) => void) => onValue(ref(db, `crm/${k}`), (snap) => { set((snap.val() ?? {}) as never); got.add(k); if (got.size === 3) draw(u); }, denied);
-  unsub.push(on('leads', (v) => (leads = v)), on('templates', (v) => (templates = v)), on('log', (v) => (logs = v)));
+  unsub.push(on('leads', (v) => (leads = v)), on('templates', (v) => { templates = v; syncTemplates(); }), on('log', (v) => (logs = v)));
+}
+// Bring the stored templates up to the ones this build ships with: a missing one is added, an older one is replaced
+// and the text it had is kept under `previous`. Done once per visit, after the templates first arrive.
+function syncTemplates() {
+  if (synced) return;
+  synced = true;
+  for (const [id, d] of Object.entries(DEFAULT_TEMPLATES)) {
+    const t = templates[id];
+    if (!t) void set(ref(db, `crm/templates/${id}`), d);
+    else if ((t.rev ?? 0) < (d.rev ?? 0)) void set(ref(db, `crm/templates/${id}`), { ...d, previous: { subject: t.subject, body: t.body } });
+  }
 }
 const save = (id: string, patch: Partial<Lead>) => update(ref(db, `crm/leads/${id}`), { ...patch, updatedAt: serverTimestamp() });
 const note = (id: string, text: string) => push(ref(db, `crm/log/${id}`), { t: serverTimestamp(), text });
@@ -190,12 +201,16 @@ function wireLeads(u: User) {
     const id = det.dataset.lead!;
     det.querySelector<HTMLFormElement>('.logf')!.onsubmit = (e) => { e.preventDefault(); const i = (e.target as HTMLFormElement).t as HTMLInputElement; if (i.value.trim()) void note(id, i.value.trim()); i.value = ''; };
     det.querySelector<HTMLElement>('[data-act=contacted]')!.onclick = () => { void note(id, 'Contactado'); void save(id, { stage: 'Contacted', nextAction: 'Seguimiento si no responden', nextDate: new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10) }); };
-    det.querySelector<HTMLElement>('[data-act=email]')!.onclick = () => { tplLead = id; tab = 'email'; draw(u); };
+    det.querySelector<HTMLElement>('[data-act=email]')!.onclick = () => { tplLead = id; tplId = templateFor(id); tab = 'email'; draw(u); };
     det.querySelector<HTMLElement>('[data-act=delete]')!.onclick = () => { if (confirm(`¿Borrar ${leads[id].name} y su historial?`)) { void remove(ref(db, `crm/leads/${id}`)); void remove(ref(db, `crm/log/${id}`)); open = ''; } };
   }
 }
 
 /* ---------- e-mail templates ---------- */
+// The e-mail that suits a portal: the follow-up once contacted, else its own template if it has one, the SDK pitch for the revenue-share portals.
+const SDK_PORTALS = ['crazygames', 'poki', 'gamedistribution', 'playgama', 'gamepix', 'yandex', 'famobi', 'y8'];
+const templateFor = (id: string) => (leads[id]?.stage === 'Contacted' && templates.followup ? 'followup'
+  : templates[id] ? id : SDK_PORTALS.includes(id) && templates.portalsdk ? 'portalsdk' : 'approach');
 const fill = (s: string, l?: Lead) => s.replace(/\{\{portal\}\}/g, l?.name ?? '{{portal}}').replace(/\{\{contact\}\}/g, l?.contact || 'there').replace(/\{\{news\}\}/g, '{{news}}');
 function emailView() {
   const t = templates[tplId] ?? Object.values(templates)[0], l = leads[tplLead];
@@ -211,7 +226,8 @@ function emailView() {
       <div class="card"><h3>Plantilla (editable)</h3>
         <label>Asunto<input id="tSubject" value="${esc(t.subject)}"></label>
         <label class="wide">Texto<textarea id="tBody" rows="22">${esc(t.body)}</textarea></label>
-        <p class="sub">Variables: {{portal}}, {{contact}}, {{news}} (escríbela a mano en el seguimiento).</p></div>
+        <p class="sub">Variables: {{portal}}, {{contact}}, {{news}} (escríbela a mano en el seguimiento).</p>
+        <div class="acts">${t.previous ? '<button type="button" id="tPrev">Recuperar versión anterior</button>' : ''}${DEFAULT_TEMPLATES[tplId] ? '<button type="button" id="tDef">Restaurar texto por defecto</button>' : ''}</div></div>
       <div class="card"><h3>Vista previa${l ? ` · ${esc(l.name)}` : ''}</h3>
         <p class="subj">${esc(fill(t.subject, l))}</p><pre class="body">${esc(fill(t.body, l))}</pre>
         <div class="acts"><button type="button" id="copyS">Copiar asunto</button><button type="button" id="copyB" class="primary">Copiar texto</button>${l ? '<button type="button" id="sent">Marcar enviado</button>' : ''}</div></div>
@@ -225,6 +241,10 @@ function wireEmail(u: User) {
   const s = app.querySelector<HTMLInputElement>('#tSubject'), b = app.querySelector<HTMLTextAreaElement>('#tBody');
   s?.addEventListener('blur', () => { if (s.value !== t.subject) void update(ref(db, `crm/templates/${tplId}`), { subject: s.value }); });
   b?.addEventListener('blur', () => { if (b.value !== t.body) void update(ref(db, `crm/templates/${tplId}`), { body: b.value }); });
+  // Swapping texts keeps the one being replaced under `previous`, so either way can be undone.
+  const swap = (to: { subject: string; body: string }) => void update(ref(db, `crm/templates/${tplId}`), { subject: to.subject, body: to.body, previous: { subject: t.subject, body: t.body } });
+  app.querySelector<HTMLElement>('#tPrev')?.addEventListener('click', () => { if (t.previous && confirm('¿Volver al texto anterior de esta plantilla?')) swap(t.previous); });
+  app.querySelector<HTMLElement>('#tDef')?.addEventListener('click', () => { const d = DEFAULT_TEMPLATES[tplId]; if (d && confirm('¿Restaurar el texto por defecto de esta plantilla?')) swap(d); });
   const copy = (txt: string, btn: HTMLElement) => void navigator.clipboard.writeText(txt).then(() => { const o = btn.textContent; btn.textContent = 'Copiado ✓'; setTimeout(() => (btn.textContent = o), 1500); });
   app.querySelector<HTMLElement>('#copyS')?.addEventListener('click', (e) => copy(fill(t.subject, l), e.target as HTMLElement));
   app.querySelector<HTMLElement>('#copyB')?.addEventListener('click', (e) => copy(fill(t.body, l), e.target as HTMLElement));
