@@ -33,7 +33,7 @@ const MODES: { id: Mode; name: string; pic: string; text: string }[] = [
 ];
 const FOES: { id: Foe; name: string; pic: string; text: string }[] = [
   { id: 'bot', name: 'The machine', pic: 'turn', text: 'Sail now, alone' },
-  { id: 'quick', name: 'Quick match', pic: 'fireship', text: 'Any captain at sea' },
+  { id: 'quick', name: 'Online match', pic: 'fireship', text: 'Any captain at sea' },
   { id: 'create', name: 'Create a room', pic: 'spy', text: 'Invite a friend' },
   { id: 'join', name: 'Join a room', pic: 'sail', text: "With a friend's code" },
 ];
@@ -58,7 +58,7 @@ const INVITE = `<div class="invite" hidden>
 </div>`;
 // The quick match under way: the glass turning, how long, how many others are looking, and a way out.
 const SEEK = `<div class="seek" hidden>
-  <p class="num"><span>Quick match</span></p>
+  <p class="num"><span>Online match</span></p>
   <p class="seekText">Scanning the horizon for a captain…</p>
   <p class="seekMeta"><b class="seekTime">0:00</b> · <span class="seekCount"></span></p>
   <div class="inviteBtns"><button type="button" class="ghost" id="seekCancel" data-keep="1">Call it off</button><button type="button" class="ghost" id="seekBot" data-keep="1" hidden>Play the machine instead</button></div>

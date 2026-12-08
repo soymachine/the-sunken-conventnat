@@ -72,7 +72,7 @@ terminar imprime la dirección pública: `https://<tu-proyecto>.web.app`.
 4. Cada uno coloca su flota y gira el cabrestante **Ready**.
 5. Si alguien recarga la página, vuelve solo a su asiento (el código queda en la dirección, `#ABCD`).
 
-**Partida rápida (contra cualquiera):** elige **Partida rápida** como rival y pulsa **Buscar rival**. El juego
+**Partida online (contra cualquiera):** elige **Partida online** como rival y pulsa **Buscar rival**. El juego
 te empareja con otro capitán que esté buscando el mismo tipo de batalla y la misma versión. Si nadie aparece en un
 minuto, se ofrece jugar contra la máquina. Entre desconocidos las botellas solo llevan frases predefinidas y los
 nombres groseros se muestran como "Captain". Si el rival lleva 2 minutos desconectado, puedes reclamar la victoria.

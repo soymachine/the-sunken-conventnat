@@ -1280,7 +1280,14 @@ export class SeaScene {
     const key = `e${s.kind}:${s.x},${s.y}`, had = this.ships.has(key), o = this.ship(key, s.kind, s.len, 'enemy');
     if (o.state !== 'afloat') return o;
     this.aim(o, s);
-    if (!had) { o.revealing = true; this.setReveal(o, 0); }
+    if (!had) {
+      o.revealing = true; this.setReveal(o, 0);
+      // Build her shaders now, shadow pass included, while the ball is only leaving the gun: compiled later, the
+      // moment she turns solid, the picture would hang just before the blow lands and the blow would come late.
+      o.root.traverse((c) => { c.castShadow = true; });
+      try { this.renderer.compile(this.scene, this.camera); } catch { /* the first frame compiles her instead */ }
+      o.root.traverse((c) => { c.castShadow = false; });
+    }
     return o;
   }
   private setReveal(o: ShipObj, k: number) { for (const m of o.model.mats) m.uniforms.uReveal.value = k; o.root.traverse((c) => { c.castShadow = k >= 1; }); }
@@ -1342,7 +1349,13 @@ export class SeaScene {
         if (doomed?.revealing) this.setReveal(doomed, Math.min(1, u / 0.85));
         if (u < 1) { requestAnimationFrame(step); return; }
         this.misc.remove(ball);
-        if (doomed) { this.seas[target.side].bump(target.x, target.y, 1); this.sinkNow(doomed); }
+        if (doomed) {
+          this.seas[target.side].bump(target.x, target.y, 1);
+          // The ball is heard striking an enemy ship as it lands (her killing blow had no sound of its own, only
+          // the magazine's low rumble, lost under the close-up); the rumble follows from sinkNow.
+          if (doomed.side === 'enemy') this.sound('hit');
+          this.sinkNow(doomed);
+        }
         else this.impact(target, outcome);
         res();
       };

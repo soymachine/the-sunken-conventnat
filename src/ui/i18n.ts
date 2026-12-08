@@ -43,11 +43,11 @@ const EXACT: Record<string, string> = {
   Copied: 'Copiado', 'Link copied': 'Enlace copiado', 'A room code has four characters.': 'El código de sala tiene cuatro caracteres.',
   'Send the code or the link to your rival. The battle begins as soon as they join…': 'Envía el código o el enlace a tu rival. La batalla empieza en cuanto se una…',
   // The quick match
-  'Quick match': 'Partida rápida', 'Any captain at sea': 'Cualquier capitán en el mar', 'Find a rival': 'Buscar rival',
+  'Online match': 'Partida online', 'Any captain at sea': 'Cualquier capitán en el mar', 'Find a rival': 'Buscar rival',
   'Scanning the horizon for a captain…': 'Oteando el horizonte en busca de un capitán…',
   'The sea is quiet. Keep watching, or sail against the machine meanwhile.': 'El mar está en calma. Sigue esperando o navega contra la máquina mientras tanto.',
   'Call it off': 'Cancelar', 'Play the machine instead': 'Jugar contra la máquina', 'no other captain is waiting': 'ningún otro capitán espera',
-  'one other captain is waiting': 'otro capitán espera', 'The quick match failed. Try again.': 'La partida rápida ha fallado. Inténtalo de nuevo.',
+  'one other captain is waiting': 'otro capitán espera', 'The online match failed. Try again.': 'La partida online ha fallado. Inténtalo de nuevo.',
   'Claim the victory': 'Reclamar la victoria', 'You claim the battle: the other captain has left the sea.': 'Reclamas la batalla: el otro capitán ha abandonado el mar.',
   'The enemy captain left the battle and did not come back: it is yours.': 'El capitán enemigo abandonó la batalla y no volvió: es tuya.',
   'You were gone too long, and the other captain claimed the battle.': 'Estuviste fuera demasiado tiempo y el otro capitán reclamó la batalla.',

@@ -10,7 +10,7 @@ npm test        # rules, protocol and bot tests
 npm run build
 ```
 
-Playing the computer works out of the box. Online play (a room with a friend's code, or a **Quick match**
+Playing the computer works out of the box. Online play (a room with a friend's code, or an **Online match**
 against any captain looking for a battle) needs a free Firebase project: see `docs/FIREBASE_SETUP.md`.
 
 ## How to play

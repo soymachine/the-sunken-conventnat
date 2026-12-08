@@ -57,7 +57,7 @@ Two captains hide their fleets on sea charts and fight it out with action points
 How to play it:
 - https://the-sunken-covenant.web.app (desktop browser; no download, no sign-in needed)
 - Two kinds of battle: Classic (16×16 charts, five ships, 90-second turns) and Blitz (10×10 charts, four ships, 30-second turns, over in a few minutes)
-- Three ways to find a rival: "The machine" for a battle against the computer (the first one is guided), "Quick match" to be paired with any captain at sea, or "Create a room" and share the 4-letter code with a friend
+- Three ways to find a rival: "The machine" for a battle against the computer (the first one is guided), "Online match" to be paired with any captain at sea, or "Create a room" and share the 4-letter code with a friend
 - Between strangers, messages are limited to a set of stock phrases, so there is no free chat to moderate; if a rival leaves the battle, the other captain can claim the victory
 - Optional captain accounts keep a log of every battle; English and Spanish
 - HTML5 (three.js + TypeScript). Online play runs on the game's own backend (Firebase), so it would suit hosting in an iframe

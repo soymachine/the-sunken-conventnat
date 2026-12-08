@@ -205,7 +205,7 @@ const lobby = new Lobby({
       const s = await q.done;
       if (s && seeking === q) { location.hash = s.code; void start(s, name); }
       else s?.close();
-    } catch (e) { lobby.status((e as Error).message || 'The quick match failed. Try again.', true); }
+    } catch (e) { lobby.status((e as Error).message || 'The online match failed. Try again.', true); }
     finally { clearInterval(tick); if (seeking === q) seeking = null; lobby.seek(null); lobby.busy(false); }
   },
   cancelQuick: () => { const q = seeking; seeking = null; q?.cancel(); lobby.seek(null); lobby.busy(false); },
