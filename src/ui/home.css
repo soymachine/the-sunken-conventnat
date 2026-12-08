@@ -50,6 +50,13 @@
 #lobby.home .choices.three .choice b { font-size: 12px; letter-spacing: .1em; }
 #lobby.home .choices.three .choice small { font-size: 13px; }
 
+/* Four rivals: two rows of two, each a small picture beside its words. */
+#lobby.home .choices.four { grid-template-columns: 1fr 1fr; gap: 8px; }
+#lobby.home .choices.four .choice { padding: 6px 8px; gap: 9px; }
+#lobby.home .choices.four .choice .pic { width: 30px; height: 42px; }
+#lobby.home .choices.four .choice b { font-size: 12px; letter-spacing: .1em; }
+#lobby.home .choices.four .choice small { font-size: 13px; }
+
 /* Joining a friend's room: their captain chose the kind of battle. */
 #lobby.home .step .note { display: none; margin: 8px 0 0; font: italic 13.5px var(--body); color: #c9b48a; }
 #lobby.home.joining #stepMode .choices { opacity: .35; pointer-events: none; filter: grayscale(.6); }
@@ -84,6 +91,15 @@
 #lobby.home .inviteBtns .ghost { flex: 1; }
 #lobby.home .invite .link { margin: 6px 0 0; font: 11.5px ui-monospace, Menlo, monospace; color: #a8987a; word-break: break-all; user-select: all; }
 
+/* The quick match under way. */
+#lobby.home .seek { text-align: center; }
+#lobby.home .seek .num { justify-content: center; margin-bottom: 8px; }
+#lobby.home .seekText { margin: 0 0 6px; font: italic 17px/1.3 var(--body); color: #f3e6c4; }
+#lobby.home .seekMeta { margin: 0 0 12px; font: italic 14px var(--body); color: #c9b48a; }
+#lobby.home .seekTime { font: 700 15px var(--label); letter-spacing: .12em; color: #f0d489; animation: seekPulse 2s ease-in-out infinite; }
+@keyframes seekPulse { 50% { opacity: .55; } }
+#lobby.home .seek .inviteBtns .ghost[hidden] { display: none; }
+
 #lobby.home .hStatus { min-height: 1.3em; margin: 10px 0 0; text-align: center; font: italic 16px var(--body); color: #f3e6c4; text-shadow: 0 1px 4px #000; }
 #lobby.home .hStatus.err { color: #f08a64; }
 
@@ -104,7 +120,7 @@
   #lobby.home .step + .step { border-left: 0; border-top: 1px solid rgba(176, 141, 60, .3); padding-top: 14px; }
   #lobby.home .hFoot { position: relative; bottom: auto; margin: 18px 0 20px; }
 }
-@media (prefers-reduced-motion: reduce) { #lobby.home .logoBox img, #lobby.home .hero .art, #lobby.home .dock, #lobby.home .sail::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #lobby.home .logoBox img, #lobby.home .hero .art, #lobby.home .dock, #lobby.home .sail::after, #lobby.home .seekTime { animation: none; } }
 #lobby.home #code::placeholder { letter-spacing: .12em; font-size: 13px; }
 
 /* ---------- the port's settings: a wooden board in the top right corner, like the account's on the left ---------- */
@@ -138,7 +154,7 @@
 #lobby.home.inviting #stepGo .fields, #lobby.home.inviting #stepGo > .num, #lobby.home.inviting .sail { display: none; }
 #lobby.home .glass { background: linear-gradient(180deg, rgba(28, 21, 13, .84), rgba(14, 11, 7, .9)); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   border: 1px solid rgba(176, 141, 60, .6); border-radius: 6px; box-shadow: 0 18px 40px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 230, 170, .12), inset 0 0 0 3px rgba(0, 0, 0, .35); }
-#lobby.home .m1 .band, #lobby.home .m2 .col, #lobby.home .m3 .orderLine, #lobby.home .m3 .pop, #lobby.home.v3 .invite {
+#lobby.home .m1 .band, #lobby.home .m2 .col, #lobby.home .m3 .orderLine, #lobby.home .m3 .pop, #lobby.home.v3 .invite, #lobby.home.v3 .seek {
   background: linear-gradient(180deg, rgba(28, 21, 13, .84), rgba(14, 11, 7, .9)); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   border: 1px solid rgba(176, 141, 60, .6); border-radius: 6px; box-shadow: 0 18px 40px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 230, 170, .12), inset 0 0 0 3px rgba(0, 0, 0, .35); }
 
@@ -173,9 +189,9 @@
 #lobby.home .m1 .acc .body { padding: 0 20px; }
 #lobby.home .m1 .acc:not(.open) .tab { height: 100%; justify-content: center; }
 #lobby.home .m1 .goBox { flex: 0 0 240px; display: flex; align-items: center; padding: 0 20px; border-left: 1px solid rgba(176, 141, 60, .3); }
-#lobby.home.v1.inviting .band > :not(.invite) { display: none; }
-#lobby.home .m1 .invite { flex: 1; padding: 0 24px; text-align: center; }
-#lobby.home .m1 .inviteBtns { max-width: 420px; margin: 0 auto; }
+#lobby.home.v1.inviting .band > :not(.invite):not(.seek) { display: none; }
+#lobby.home .m1 .invite, #lobby.home .m1 .seek { flex: 1; padding: 0 24px; text-align: center; }
+#lobby.home .m1 .inviteBtns, #lobby.home .m1 .seek .inviteBtns { max-width: 420px; margin: 0 auto; }
 
 /* ---------- 2 · the column of orders ---------- */
 #lobby.home.v2 .logoBox { left: 392px; right: 24px; width: auto; transform: none; bottom: 70px; }
@@ -194,7 +210,7 @@
 #lobby.home .m2 .goBox { padding-top: 10px; }
 #lobby.home .m2 .hStatus { font-size: 14.5px; }
 #lobby.home.v2.inviting .col > .num, #lobby.home.v2.inviting .col > .fields, #lobby.home.v2.inviting .acc, #lobby.home.v2.inviting .goBox { display: none; }
-#lobby.home .m2 .invite { margin: auto 0; text-align: center; }
+#lobby.home .m2 .invite, #lobby.home .m2 .seek { margin: auto 0; text-align: center; }
 
 /* ---------- 3 · the order as a sentence ---------- */
 #lobby.home.v3 .logoBox { bottom: 318px; }
@@ -218,7 +234,7 @@
 @keyframes popIn { from { opacity: 0; transform: translate(-50%, 8px); } }
 #lobby.home .m3 .goRow { display: flex; justify-content: center; margin-top: 18px; }
 #lobby.home.v3.inviting .orderLine, #lobby.home.v3.inviting .goRow, #lobby.home.v3.inviting .pop { display: none; }
-#lobby.home.v3 .invite { width: 440px; margin: 0 auto; padding: 16px 20px; box-sizing: border-box; }
+#lobby.home.v3 .invite, #lobby.home.v3 .seek { width: 440px; margin: 0 auto; padding: 16px 20px; box-sizing: border-box; }
 #lobby.home.v3 .invite .num { justify-content: center; }
 
 /* ======================================================================================================

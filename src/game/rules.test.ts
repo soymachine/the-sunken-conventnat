@@ -748,3 +748,19 @@ describe('resign', () => {
     }
   });
 });
+
+describe('forfeit', () => {
+  it('gives the battle to the captain who claims it, once, and the claimant still checks out', async () => {
+    const bus = new Bus(), rnd = seeded(9);
+    const a = new Client(0, 9, bus.send, rnd, 'A'), b = new Client(1, 9, bus.send, rnd, 'B');
+    bus.subscribe((m) => a.receive(m)); bus.subscribe((m) => b.receive(m));
+    await a.ready(); await b.ready();
+    while (a.pub.phase === 'placement') await tick();
+    expect(b.claimForfeit()).toBe(true);
+    for (const c of [a, b]) { expect(c.pub.phase).toBe('over'); expect(c.pub.winner).toBe(1); expect(c.pub.reason).toBe('forfeit'); }
+    expect(a.claimForfeit()).toBe(false);
+    expect(b.resign()).toBe(false);
+    while (!bus.log.some((m) => m.t === 'reveal' && m.by === 1)) await tick();
+    expect(await verify(bus.log, 1, 'classic', 9)).toBeNull();
+  });
+});

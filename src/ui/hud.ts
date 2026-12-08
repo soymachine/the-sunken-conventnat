@@ -127,6 +127,8 @@ export interface HudHandlers {
   rotate(): void;
   ready(): void;
   leave(): void;
+  /** Online: claim the battle from a captain who has been gone too long. */
+  claim?(): void;
   /** Quit the battle under way (after asking): it is lost, and the way leads back to port. */
   quit(): void;
   /** Against the machine: the same battle again, with a fresh lot. */
@@ -220,6 +222,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
         <label for="noteText" class="meta">One a turn, for the other captain's eyes. It costs nothing.</label>
         <textarea id="noteText" maxlength="80" rows="2" placeholder="Fair winds, and a fair fight…"></textarea>
         <span class="count" id="noteCount">0 / 80</span>
+        <div class="phrases" id="phrases" hidden></div>
         <div class="row"><button type="button" class="plaque dark" id="noteCancel">Keep it</button><button type="submit" class="plaque" id="noteSend">Seal &amp; cast</button></div>
       </form>
       <div class="letter" id="letter" hidden role="dialog" aria-labelledby="letterHead">
@@ -273,8 +276,9 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     row.insertAdjacentHTML('afterend', '<div class="clock" id="turnClock" hidden><i></i><b></b></div>');
     const toast = this.q<HTMLElement>('#toast');
     this.q('#turnClock').after(toast);
-    this.root.insertAdjacentHTML('beforeend', '<div class="linkBanner" id="linkBanner" role="alert" hidden><span></span><button type="button" class="plaque" hidden>Back to port</button></div>');
-    this.q<HTMLElement>('#linkBanner button').onclick = () => on.leave();
+    this.root.insertAdjacentHTML('beforeend', '<div class="linkBanner" id="linkBanner" role="alert" hidden><span></span><button type="button" class="plaque" id="linkClaim" hidden>Claim the victory</button><button type="button" class="plaque" id="linkLeave" hidden>Back to port</button></div>');
+    this.q<HTMLElement>('#linkLeave').onclick = () => on.leave();
+    this.q<HTMLElement>('#linkClaim').onclick = () => on.claim?.();
     toast.addEventListener('animationend', () => toast.classList.remove('show'));
     // Setting the glass down ends the turn: it is tapped onto the desk and goes dull until your turn comes back.
     this.q<HTMLElement>('#endTurn').onclick = () => {
@@ -416,13 +420,18 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     const compose = this.q<HTMLFormElement>('#compose'), noteBtn = this.q<HTMLElement>('#noteBtn'), noteText = this.q<HTMLTextAreaElement>('#noteText');
     const showCompose = (open: boolean) => {
       compose.hidden = !open; noteBtn.setAttribute('aria-expanded', String(open));
-      if (open) { const r = noteBtn.getBoundingClientRect(); compose.style.left = Math.max(12, r.left) + 'px'; compose.style.bottom = innerHeight - r.top + 12 + 'px'; noteText.focus(); }
+      if (open) { const r = noteBtn.getBoundingClientRect(); compose.style.left = Math.max(12, r.left) + 'px'; compose.style.bottom = innerHeight - r.top + 12 + 'px'; if (!noteText.hidden) noteText.focus(); }
     };
+    this.closeCompose = () => showCompose(false);
     noteBtn.onclick = () => showCompose(compose.hidden === true);
     noteText.oninput = () => { this.q('#noteCount').textContent = `${noteText.value.length} / 80`; };
     noteText.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') showCompose(false); };
     this.q<HTMLElement>('#noteCancel').onclick = () => showCompose(false);
-    compose.onsubmit = (e) => { e.preventDefault(); if (!noteText.value.trim()) return; on.note(noteText.value); noteText.value = ''; this.q('#noteCount').textContent = '0 / 80'; showCompose(false); };
+    this.q<HTMLElement>('#phrases').onclick = (e) => {
+      const b = (e.target as Element).closest<HTMLElement>('button[data-i]'); if (!b) return;
+      on.note(this.phraseList[Number(b.dataset.i)]); showCompose(false);
+    };
+    compose.onsubmit = (e) => { e.preventDefault(); if (noteText.hidden || !noteText.value.trim()) return; on.note(noteText.value); noteText.value = ''; this.q('#noteCount').textContent = '0 / 80'; showCompose(false); };
     this.q<HTMLElement>('#letterOk').onclick = () => { this.q<HTMLElement>('#letter').hidden = true; on.letterRead(); };
     this.q<HTMLElement>('#belt').onclick = (e) => {
       const b = (e.target as Element).closest<HTMLElement>('button'); if (!b) return;
@@ -969,6 +978,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
         plunder: ['The last crate is yours and the merchantman is going down.', 'The merchantman is plundered and sunk.'],
         season: ['The season closed with the cargo still at sea.', 'The season closed before the cargo reached home.'],
         resign: ['The enemy captain struck their colours and left the battle.', 'You struck your colours and left the battle.'],
+        forfeit: ['The enemy captain left the battle and did not come back: it is yours.', 'You were gone too long, and the other captain claimed the battle.'],
       };
       this.q('#overText').textContent = text[p.reason || 'fleet'][won ? 0 : 1];
     }
@@ -984,14 +994,35 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     k.querySelector('b')!.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     k.classList.toggle('mine', mine); k.classList.toggle('low', s <= warn);
   }
-  /** A banner when the link to the other captain (or our own) is lost; `leave` offers the way back to port. */
-  setLink(text: string | null, leave = false) {
+  /**
+   * A banner when the link to the other captain (or our own) is lost; `leave` offers the way back to port and
+   * `claim` the victory over a captain gone too long.
+   */
+  setLink(text: string | null, leave = false, claim = false) {
     const b = this.q<HTMLElement>('#linkBanner');
     b.hidden = !text;
     if (!text) return;
     const span = b.querySelector('span')!;
     if (span.textContent !== text) span.textContent = text;
-    b.querySelector<HTMLElement>('button')!.hidden = !leave;
+    this.q<HTMLElement>('#linkLeave').hidden = !leave;
+    this.q<HTMLElement>('#linkClaim').hidden = !claim;
+  }
+
+  private phraseList: string[] = [];
+  private closeCompose = () => {};
+  /**
+   * Bottles between strangers: only these set phrases may be cast (null: the captain writes freely, as between
+   * friends).
+   */
+  setPhrases(list: readonly string[] | null) {
+    this.phraseList = list ? [...list] : [];
+    const free = !list;
+    for (const id of ['#noteText', '#noteCount', '#noteSend']) this.q<HTMLElement>(id).hidden = !free;
+    const box = this.q<HTMLElement>('#phrases');
+    box.hidden = free;
+    box.innerHTML = this.phraseList.map((t, i) => `<button type="button" class="phrase" data-i="${i}">${esc(t)}</button>`).join('');
+    this.q('#compose label').textContent = free ? "One a turn, for the other captain's eyes. It costs nothing." : 'One a turn. Among strangers the Navy allows only these words.';
+    this.closeCompose();
   }
   /** The figures of the battle on the report, and whether a rematch can be offered. */
   setResults(r: { rounds: number; shots: number; hits: number; sank: number; lost: number; gold: number; cards: number; krakens: number }, rematch: boolean) {

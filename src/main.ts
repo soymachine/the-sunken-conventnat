@@ -1,16 +1,17 @@
 // Controller: lobby → session → one Client driving the scene and the HUD.
 import './ui/fonts';
 import './ui/hud.css';
-import { CMDS, Client, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, roleOf } from './game/engine';
+import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, roleOf } from './game/engine';
+import { PHRASES, SEA_WATER, cleanName, isPhrase } from './game/phrases';
 import { recordMatch } from './net/account';
 import { ITEMS, Item } from './game/powerups';
 import { Dir, Ship, Way, ZONE, ahead, attackCells, bowCell, cellName, clampZone, fits, headingOf, inBoard, legalPlacement, pivotCell, randomFleet, shipAt, shipCells, turned, MAELSTROM_ROUND, N, becalmed } from './game/rules';
 import { verify } from './game/verify';
-import { createRoom, firebaseConfigured, joinRoom } from './net/firebase';
+import { QuickMatch, createRoom, firebaseConfigured, joinRoom, quickMatch } from './net/firebase';
 import { LocalSession, Session } from './net/session';
 import { Cell, Ghost, Highlight, SeaScene } from './render/scene';
 import { Sfx } from './ui/audio';
-import { startI18n } from './ui/i18n';
+import { getLang, startI18n, tr } from './ui/i18n';
 import { boot } from './ui/boot';
 import { installErrorReporting } from './net/errors';
 import { PAL, setColourBlind } from './ui/palette';
@@ -100,6 +101,8 @@ const hud = new Hud({
   rotate: rotateLifted,
   ready: () => { if (!canPlace() || lifted) return; if (!legalPlacement(c.ships)) hud.log('The merchantman must start in the Colony: columns A to C.', 'bad'); else void c.ready(); },
   leave,
+  // The other captain has been gone too long: take the battle.
+  claim: () => { if (session?.code && !foeOnline && c.claimForfeit()) hud.log('You claim the battle: the other captain has left the sea.', 'good'); },
   // Quit a battle under way: strike the colours (the other captain wins at once and the battle is logged as lost),
   // give the message a moment to go out, then back to port.
   quit: () => {
@@ -115,6 +118,8 @@ const hud = new Hud({
   },
 });
 let lastBot: { name: string; mode: Session['mode'] } | null = null;
+/** The quick match under way, if any. */
+let seeking: QuickMatch | null = null;
 let captainName = '';
 
 /* ---------- the rematch, online ---------- */
@@ -186,6 +191,24 @@ const lobby = new Lobby({
       start(s, name);
     } catch (e) { lobby.busy(false); lobby.status((e as Error).message, true); }
   },
+  // The quick match: look for any captain on the same kind of battle; the panel shows the time and the queue.
+  quick: async (name, mode) => {
+    if (seeking) return;
+    lobby.busy(true); lobby.status('');
+    const t0 = performance.now();
+    let others = 0;
+    const paint = () => lobby.seek({ secs: (performance.now() - t0) / 1000, others });
+    paint();
+    const tick = setInterval(paint, 500);
+    const q = seeking = quickMatch(mode, name, (n) => { others = n; paint(); });
+    try {
+      const s = await q.done;
+      if (s && seeking === q) { location.hash = s.code; void start(s, name); }
+      else s?.close();
+    } catch (e) { lobby.status((e as Error).message || 'The quick match failed. Try again.', true); }
+    finally { clearInterval(tick); if (seeking === q) seeking = null; lobby.seek(null); lobby.busy(false); }
+  },
+  cancelQuick: () => { const q = seeking; seeking = null; q?.cancel(); lobby.seek(null); lobby.busy(false); },
   join: async (name, code) => {
     lobby.busy(true);
     lobby.status('Hailing the room…');
@@ -245,7 +268,17 @@ async function start(s: Session, name: string) {
     });
   } else local?.begin();
   refresh();
-  s.listen((m) => c.receive(m), (on) => { if (!on && foeOnline) foeGoneAt = performance.now(); foeOnline = on; refresh(); paintRematch(); });
+  // Between strangers, bottles carry only the set phrases and a rude name is struck out. What the other side sends
+  // is screened here, as it arrives, so a modified client cannot get round it.
+  const stranger = !!s.stranger;
+  hud.setPhrases(stranger ? PHRASES : null);
+  const screen = (m: Msg): Msg => {
+    if (!stranger || m.by === s.me) return m;
+    if (m.t === 'ready') return { ...m, name: cleanName(m.name) };
+    if (m.t === 'note') return { ...m, text: isPhrase(m.text) ? m.text : SEA_WATER };
+    return m;
+  };
+  s.listen((m) => c.receive(screen(m)), (on) => { if (!on && foeOnline) foeGoneAt = performance.now(); foeOnline = on; refresh(); paintRematch(); });
   // The first battle against the machine is guided, once.
   if (s instanceof LocalSession && !Tutorial.seen()) tutorial.start(c); else if (tutorial.active) tutorial.stop(false);
   Object.assign(window, { __client: c, __screen: (cell: Cell) => scene.screen(cell), __bot: (s as LocalSession).bot });
@@ -310,7 +343,7 @@ async function drain() {
     if (m.t === 'note') {
       const text = c.pub.notes?.slice(-1)[0]?.text ?? m.text, from = c.pub.sides[m.by].name || 'The other captain';
       if (mine) void scene.bottle('enemy', false);
-      else void scene.bottle('own', true).then(() => hud.letter(text, from));
+      else void scene.bottle('own', true).then(() => hud.letter(session?.stranger && getLang() === 'es' ? tr(text) : text, from));
     }
     if (m.t === 'result') {
       refreshHud();
@@ -563,7 +596,11 @@ setInterval(() => {
   const foe = c?.foeSide?.name || 'The enemy';
   if (online && c.pub.phase !== 'over' && !foeOnline) {
     const gone = (performance.now() - (foeGoneAt || performance.now())) / 1000;
-    hud.setLink(gone < 60 ? `${foe} has lost contact. Waiting for them to return… ${mmss(gone)}` : `${foe} has been gone for ${mmss(gone)}. They may not come back: wait, or go back to port.`, gone >= 60);
+    // After a while, the battle may be claimed rather than waited on for ever.
+    const claim = gone >= FORFEIT_SECONDS;
+    hud.setLink(gone < 60 ? `${foe} has lost contact. Waiting for them to return… ${mmss(gone)}`
+      : claim ? `${foe} has been gone for ${mmss(gone)}. Claim the victory, or keep waiting.`
+        : `${foe} has been gone for ${mmss(gone)}. They may not come back: wait, or go back to port.`, gone >= 60, claim);
   } else if (online && !navigator.onLine) hud.setLink('You are offline. The battle carries on when your connection returns.');
   else hud.setLink(null);
 }, 250);

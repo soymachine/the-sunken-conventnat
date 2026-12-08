@@ -2,7 +2,7 @@
 // A room is an append-only log of messages; both captains replay it in key order.
 import { FirebaseApp, initializeApp } from 'firebase/app';
 import { browserSessionPersistence, connectAuthEmulator, getAuth, setPersistence, signInAnonymously } from 'firebase/auth';
-import { Database, connectDatabaseEmulator, endAt, get, getDatabase, limitToFirst, off, onChildAdded, onDisconnect, onValue, orderByChild, orderByValue, push, query, ref, remove, serverTimestamp, set, update } from 'firebase/database';
+import { Database, DatabaseReference, connectDatabaseEmulator, endAt, get, getDatabase, limitToFirst, off, onChildAdded, onDisconnect, onValue, orderByChild, orderByValue, push, query, ref, remove, runTransaction, serverTimestamp, set, update } from 'firebase/database';
 import { Mode, Msg } from '../game/engine';
 import { Session } from './session';
 
@@ -50,7 +50,11 @@ const newCode = () => Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.r
 
 class FirebaseSession implements Session {
   private unsub: (() => void)[] = [];
-  constructor(public code: string, public me: 0 | 1, public seed: number, public mode: Mode) {}
+  /**
+   * `stranger`: a room from the quick match, between captains who do not know each other (set phrases in bottles,
+   * names screened). `foe` is the other captain's uid when this one knows it (a guest knows the host).
+   */
+  constructor(public code: string, public me: 0 | 1, public seed: number, public mode: Mode, public stranger = false, private foe = '') {}
   private at(path: string) { return ref(db, `rooms/${this.code}/${path}`); }
 
   // Each message is stamped by the server. Push keys follow each sender's own clock, so two
@@ -104,7 +108,8 @@ class FirebaseSession implements Session {
    * points the old room at it for the other captain to follow.
    */
   async openRematch(): Promise<FirebaseSession> {
-    const room = await createRoom(this.mode);
+    // Strangers keep their rematch room reserved for each other, like the first.
+    const room = await createRoom(this.mode, this.stranger && this.foe ? this.foe : undefined);
     await set(this.at('next'), room.code);
     return room;
   }
@@ -119,6 +124,12 @@ class FirebaseSession implements Session {
       const done = (await get(this.at('done'))).val() || {};
       if (done[0] && done[1]) await update(ref(db), { [`rooms/${this.code}`]: null, [`roomsByAge/${this.code}`]: null });
     }).catch(() => { /* the other captain got there first */ });
+  }
+
+  /** Take back a room no one has joined yet (the quick match's rival never came). */
+  async abandon() {
+    this.close();
+    await update(ref(db), { [`rooms/${this.code}`]: null, [`roomsByAge/${this.code}`]: null }).catch(() => { /* already joined, or gone */ });
   }
 
   close() { for (const u of this.unsub) u(); this.unsub = []; }
@@ -140,16 +151,17 @@ async function sweep() {
 }
 export type { FirebaseSession };
 
-export async function createRoom(mode: Mode): Promise<FirebaseSession> {
+/** Open a room. With `invite`, only that captain may take the second seat (a quick match between strangers). */
+export async function createRoom(mode: Mode, invite?: string): Promise<FirebaseSession> {
   await connect();
   for (let tries = 0; tries < 6; tries++) {
     const code = newCode(), seed = Math.floor(Math.random() * 2 ** 31);
     try {
-      await set(ref(db, `rooms/${code}/meta`), { host: uid, seed, mode, created: serverTimestamp() });
+      await set(ref(db, `rooms/${code}/meta`), { host: uid, seed, mode, created: serverTimestamp(), ...(invite ? { invite } : {}) });
       // The room's age, kept apart so abandoned rooms can be found without reading any battle.
       await set(ref(db, `roomsByAge/${code}`), serverTimestamp());
       void sweep();
-      return new FirebaseSession(code, 0, seed, mode);
+      return new FirebaseSession(code, 0, seed, mode, !!invite, invite ?? '');
     } catch { /* code taken: try another */ }
   }
   throw new Error('Could not open a room. Try again.');
@@ -162,8 +174,179 @@ export async function joinRoom(code: string): Promise<FirebaseSession> {
   const meta = (await get(ref(db, `rooms/${code}/meta`))).val();
   if (!meta) throw new Error('No room with that code, or its battle is over.');
   const mode: Mode = meta.mode === 'convoy' || meta.mode === 'blitz' ? meta.mode : 'classic';
-  if (meta.host === uid) return new FirebaseSession(code, 0, meta.seed, mode);
+  const stranger = !!meta.invite;
+  if (meta.host === uid) return new FirebaseSession(code, 0, meta.seed, mode, stranger, meta.guest || meta.invite || '');
+  if (meta.invite && meta.invite !== uid) throw new Error('That room is already full.');
   if (!meta.guest) await set(ref(db, `rooms/${code}/meta/guest`), uid).catch(() => { throw new Error('That room is already full.'); });
   else if (meta.guest !== uid) throw new Error('That room is already full.');
-  return new FirebaseSession(code, 1, meta.seed, mode);
+  return new FirebaseSession(code, 1, meta.seed, mode, stranger, meta.host);
+}
+
+/* ---------- the quick match: a queue of captains looking for any rival ---------- */
+// queue/<mode>/<uid> = { t, name, v[, room] }. A captain who finds someone waiting opens a room reserved for them
+// and writes its code into their entry (the rules allow that write once, and only by that room's host); the one
+// waiting sees it and joins. A captain who finds no one waits in the queue. Two who started waiting at the same
+// moment would wait side by side for ever, so whoever is waiting also watches the queue: the later of the two
+// leaves it and claims the earlier. Only captains on the same version of the game are matched.
+
+/** The version a rival must share: the same major and minor (the messages may change between them). */
+export const MATCH_VERSION = __APP_VERSION__.split('.').slice(0, 2).join('.');
+/** How long a claimed rival has to sit down in the room before the claim is dropped. */
+const SEAT_MS = 20_000;
+/** An entry older than this may be cleared by anyone (its captain, if still there, simply queues again). */
+const QUEUE_STALE_MS = 10 * 60 * 1000;
+
+type Entry = { t: number; name: string; v: string; room?: string };
+export interface QuickMatch {
+  /** The room, once a rival has sat down; null if the search was called off. */
+  done: Promise<FirebaseSession | null>;
+  cancel(): void;
+}
+
+/** Look for any captain on the same kind of battle. `count` hears how many others are waiting. */
+export function quickMatch(mode: Mode, name: string, count: (n: number) => void): QuickMatch {
+  const m = new Matcher(mode, name.slice(0, 20) || 'Captain', count);
+  return { done: m.done, cancel: () => m.cancel() };
+}
+
+class Matcher {
+  done: Promise<FirebaseSession | null>;
+  private settle!: (s: FirebaseSession | null) => void;
+  private fail!: (e: Error) => void;
+  /** idle: neither queued nor claiming; waiting: in the queue; busy: claiming, joining or queueing; over: done. */
+  private state: 'idle' | 'waiting' | 'busy' | 'over' = 'idle';
+  private entries: { uid: string; e: Entry }[] = [];
+  private myT = 0;
+  private stops: (() => void)[] = [];
+  private hosting: FirebaseSession | null = null;
+
+  constructor(private mode: Mode, private name: string, private count: (n: number) => void) {
+    this.done = new Promise((res, rej) => { this.settle = res; this.fail = rej; });
+    void this.begin().catch((e) => this.end(null, e));
+  }
+  /** A getter, so a check after an await reads the state as it is then. */
+  private get over() { return this.state === 'over'; }
+  private mine(): DatabaseReference { return ref(db, `queue/${this.mode}/${uid}`); }
+
+  private async begin() {
+    await connect();
+    if (this.over) return;
+    void sweepQueue(this.mode);
+    // The queue, oldest first: how many are waiting, and whom to claim.
+    this.stops.push(onValue(query(ref(db, `queue/${this.mode}`), orderByChild('t'), limitToFirst(25)), (snap) => {
+      const list: { uid: string; e: Entry }[] = [];
+      snap.forEach((c) => { list.push({ uid: c.key!, e: c.val() }); });
+      this.entries = list;
+      this.count(list.filter((x) => x.uid !== uid && !x.e.room && x.e.v === MATCH_VERSION).length);
+      this.kick();
+    }, (e) => this.end(null, e)));
+    // My own entry: a room written into it means someone has claimed me; an entry swept away is put back.
+    this.stops.push(onValue(this.mine(), (snap) => {
+      if (this.state !== 'waiting') return;
+      const e = snap.val() as Entry | null;
+      if (e?.room) this.run(() => this.accept(e.room!));
+      else if (!e) { this.state = 'idle'; this.kick(); }
+    }));
+  }
+
+  /** Rivals to claim: others waiting on this version, unclaimed; while I wait, only those who came before me. */
+  private rivals() {
+    return this.entries.filter(({ uid: u, e }) => u !== uid && !e.room && e.v === MATCH_VERSION
+      && (this.state !== 'waiting' || e.t < this.myT || (e.t === this.myT && u < uid)));
+  }
+
+  private run(f: () => Promise<void>) {
+    this.state = 'busy';
+    f().catch((e) => this.end(null, e));
+  }
+  /** Something changed: claim a rival if there is one, or queue if not. */
+  private kick() {
+    if (this.state === 'busy' || this.over) return;
+    const rivals = this.rivals();
+    if (this.state === 'idle') this.run(() => (rivals.length ? this.claimAny() : this.enqueue()));
+    else if (rivals.length) this.run(() => this.leaveThenClaim());
+  }
+
+  private async enqueue() {
+    await set(this.mine(), { t: serverTimestamp(), name: this.name, v: MATCH_VERSION });
+    await onDisconnect(this.mine()).remove();
+    if (this.over) return void this.leaveQueue();
+    // A rival may have claimed me already, before I was listening as one waiting.
+    const e = (await get(this.mine())).val() as Entry | null;
+    if (this.over) return;
+    if (e?.room) return this.accept(e.room);
+    if (!e) { this.state = 'idle'; return this.kick(); }
+    this.myT = Number(e.t) || Date.now();
+    this.state = 'waiting';
+    this.kick();
+  }
+
+  /** Step out of the queue, unless a rival claimed me in the meantime (then join them instead). */
+  private async leaveThenClaim() {
+    const r = await runTransaction(this.mine(), (cur: Entry | null) => (cur?.room ? undefined : null), { applyLocally: false });
+    const room = (r.snapshot.val() as Entry | null)?.room;
+    if (!r.committed && room) return this.accept(room);
+    await this.claimAny();
+  }
+
+  private async claimAny() {
+    for (const { uid: rival } of this.rivals()) {
+      if (this.over) return;
+      const s = await this.claim(rival);
+      if (s) return this.end(s);
+    }
+    if (this.over) return;
+    await this.enqueue();
+  }
+
+  /** Open a room reserved for `rival`, tell them, and wait for them to sit down. */
+  private async claim(rival: string): Promise<FirebaseSession | null> {
+    const room = await createRoom(this.mode, rival);
+    this.hosting = room;
+    try { await set(ref(db, `queue/${this.mode}/${rival}/room`), room.code); }
+    catch { this.hosting = null; await room.abandon(); return null; } // someone else claimed them first, or they left
+    const seated = await Promise.race([room.guest().then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), SEAT_MS))]);
+    this.hosting = null;
+    if (seated && !this.over) return room;
+    await room.abandon();
+    return null;
+  }
+
+  /** A rival claimed me: leave the queue and take the seat they kept. */
+  private async accept(code: string) {
+    await this.leaveQueue();
+    try { this.end(await joinRoom(code)); }
+    catch { if (!this.over) { this.state = 'idle'; this.kick(); } } // the room was given up: look again
+  }
+
+  private async leaveQueue() {
+    await onDisconnect(this.mine()).cancel().catch(() => {});
+    await remove(this.mine()).catch(() => {});
+  }
+
+  cancel() {
+    if (this.over) return;
+    const room = this.hosting;
+    this.end(null);
+    void room?.abandon();
+  }
+
+  private end(s: FirebaseSession | null, err?: Error) {
+    if (this.over) { s?.close(); return; }
+    this.state = 'over';
+    for (const f of this.stops) f();
+    this.stops = [];
+    void this.leaveQueue();
+    if (err) this.fail(err instanceof Error ? err : new Error(String(err))); else this.settle(s);
+  }
+}
+
+/** Clear queue entries left long ago (a closed tab whose disconnect never reached the database). */
+async function sweepQueue(mode: Mode) {
+  try {
+    const old = await get(query(ref(db, `queue/${mode}`), orderByChild('t'), endAt(Date.now() - QUEUE_STALE_MS - 60_000), limitToFirst(10)));
+    const gone: Record<string, null> = {};
+    old.forEach((s) => { gone[`queue/${mode}/${s.key}`] = null; });
+    if (Object.keys(gone).length) await update(ref(db), gone);
+  } catch { /* nothing to sweep */ }
 }

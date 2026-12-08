@@ -11,6 +11,8 @@ import {
 /** Blitz is the classic battle on a smaller chart with a smaller fleet and a short clock. */
 export type Mode = 'classic' | 'convoy' | 'blitz';
 /** How long a turn lasts; in the last seconds the clock ticks, and at 0 the turn ends by itself. */
+/** Online: how long the other captain may be gone before this one may claim the battle. */
+export const FORFEIT_SECONDS = 120;
 export const TURN_SECONDS: Record<Mode, number> = { classic: 90, convoy: 90, blitz: 30 };
 /** Longest message in a bottle, in characters. */
 export const NOTE_MAX = 80;
@@ -64,6 +66,8 @@ export type Body =
   | { t: 'endTurn' }
   /** A captain strikes their colours and leaves: the other wins at once. */
   | { t: 'resign' }
+  /** The other captain has been gone too long: this captain claims the battle. */
+  | { t: 'forfeit' }
   | { t: 'reveal'; initial: Placement[]; salt: string; acts: Act[]; final: Ship[] };
 export type Msg = Body & { by: 0 | 1 };
 
@@ -146,7 +150,7 @@ export interface Pub {
   /** The last tide, for the log. */
   tide?: { dx: number; dy: number; round: number };
   /** How the battle ended. */
-  reason?: 'fleet' | 'plunder' | 'home' | 'season' | 'resign';
+  reason?: 'fleet' | 'plunder' | 'home' | 'season' | 'resign' | 'forfeit';
 }
 /** Rounds until the maelstrom swallows its next ring (1 = at the start of the next round), or null once spent or
  *  outside the classic battle. */
@@ -265,6 +269,13 @@ export function reduce(p: Pub, m: Msg): boolean {
   if (m.t === 'resign') {
     if (p.phase === 'over' || (m.by !== 0 && m.by !== 1)) return false;
     p.phase = 'over'; p.winner = (1 - m.by) as 0 | 1; p.reason = 'resign'; p.pending = false;
+    return true;
+  }
+  // Claiming a battle the other captain walked away from: the claimant wins at once. Each browser offers it only
+  // once the other has been gone a while (FORFEIT_SECONDS); like the rest of the log, it is self-reported.
+  if (m.t === 'forfeit') {
+    if (p.phase === 'over' || (m.by !== 0 && m.by !== 1)) return false;
+    p.phase = 'over'; p.winner = m.by; p.reason = 'forfeit'; p.pending = false;
     return true;
   }
   if (m.t === 'drop') {
@@ -666,6 +677,8 @@ export class Client {
 
   /** Strike the colours: the battle is lost and over at once (placement or battle). */
   resign(): boolean { if (this.pub.phase === 'over') return false; this.send({ t: 'resign' }); return true; }
+  /** Claim the battle: the other captain has left and not come back. */
+  claimForfeit(): boolean { if (this.pub.phase === 'over') return false; this.send({ t: 'forfeit' }); return true; }
 
   /** Cast a message in a bottle to the other captain (one a turn). */
   note(text: string): boolean {
