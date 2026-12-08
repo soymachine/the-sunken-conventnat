@@ -6,7 +6,7 @@
 export interface Template { name: string; subject: string; body: string; rev?: number; previous?: { subject: string; body: string } }
 
 const SIGNATURE = `Daniel Moya Teruel
-soymachine@gmail.com
+dani.moya.teruel@gmail.com
 https://the-sunken-covenant.web.app`;
 
 // What the game is today, shared by every pitch.
@@ -14,17 +14,18 @@ const GAME = `Two captains hide their fleets on parchment sea charts and fight i
 
 const FACTS = `- Play now: https://the-sunken-covenant.web.app
 - Two modes: Classic (16×16 charts, five ships, 90 s turns) and Blitz (10×10 charts, four ships, 30 s turns, a match in a few minutes)
-- Online 1v1 with a room code, or against the computer; a guided first battle
+- Three ways to find a rival: the computer (the first battle is guided), a quick match against any captain at sea, or a private room shared with a 4-letter code
+- Between strangers, messages are limited to set phrases, so there is no free chat to moderate; if a rival leaves, the other can claim the victory
 - Optional captain accounts with a log of every battle; guests play without signing up
 - Fair by design: hidden fleets, and every online battle is checked from both captains' logs at the end; nothing for sale changes the odds
 - English and Spanish; music, sound effects and ambience
 - Desktop browsers; plain three.js and TypeScript, no plugins`;
 
-const MADE = `How it is made: the six ships are modelled in Blender and shaded like a hand-inked engraving over a sea drawn as a living chart. The paintings (the order cards, the commanders' portraits and the interface) were generated with Meshy on a paid plan that grants commercial use, then edited by hand for the game. The sound effects and ambience are licensed royalty-free.`;
+const MADE = `How it is made: the six ships are modelled in Blender and shaded like a hand-inked engraving over a sea drawn as a living chart. The card art, the commanders' portraits, the interface pictures and a few small 3D props (the treasure chest, the covenant seal and the gull) were generated with Meshy on a paid plan that grants commercial use, then edited by hand for the game. The code was written with the help of Claude (Anthropic). The sound effects and ambience are licensed royalty-free. Full credits: https://the-sunken-covenant.web.app/credits.html`;
 
 export const DEFAULT_TEMPLATES: Record<string, Template> = {
   approach: {
-    rev: 2,
+    rev: 3,
     name: 'First approach',
     subject: 'The Sunken Covenant — a 1v1 naval strategy game for {{portal}}',
     body: `Hi {{contact}},
@@ -44,32 +45,35 @@ Thank you for your time,
 ${SIGNATURE}`,
   },
   armorgames: {
-    rev: 2,
+    rev: 3,
     name: 'Armor Games — sponsorship',
-    subject: 'Sponsorship or timed exclusive: The Sunken Covenant, a 1v1 naval strategy game',
-    body: `Hi {{contact}},
+    subject: 'The Sunken Covenant — a 1v1 naval strategy game for Armor Games',
+    body: `Hi Armor Games team,
 
-I'm Daniel Moya, the developer of The Sunken Covenant, a turn-based 1v1 naval strategy game for the browser. Armor Games has always been the home of thoughtful strategy games on the web, so I'd like to offer it to you before anyone else, either as a sponsorship (your branding in the game) or as a timed exclusive on armorgames.com.
+I'm Dani Moya, and I'd love for you to play The Sunken Covenant, a turn-based 1v1 naval strategy game for the browser, set in the age of sail.
 
-${GAME}
+Two captains hide their fleets on sea charts and fight it out with action points, a hand of order cards and the weather: wind that helps or stops square-rigged ships, storms, drifting tides, a closing maelstrom, and a Kraken summoned with covenant seals. Five commanders change how each battle plays. It is rendered in 3D with an engraved, hand-inked look, with its own music, sound and sea ambience.
 
-${FACTS}
+How to play it:
+- https://the-sunken-covenant.web.app (desktop browser; no download, no sign-in needed)
+- Two kinds of battle: Classic (16×16 charts, five ships, 90-second turns) and Blitz (10×10 charts, four ships, 30-second turns, over in a few minutes)
+- Three ways to find a rival: "The machine" for a battle against the computer (the first one is guided), "Quick match" to be paired with any captain at sea, or "Create a room" and share the 4-letter code with a friend
+- Between strangers, messages are limited to a set of stock phrases, so there is no free chat to moderate; if a rival leaves the battle, the other captain can claim the victory
+- Optional captain accounts keep a log of every battle; English and Spanish
+- HTML5 (three.js + TypeScript). Online play runs on the game's own backend (Firebase), so it would suit hosting in an iframe
 
-${MADE}
+Use of generative AI, as you ask: the ships are built in Blender by a script written for the game, with no 3D generator involved. The card art, the commanders' portraits, the interface pictures and a few small 3D props (the treasure chest, the covenant seal and the gull) were generated with Meshy on a paid plan that allows commercial use, and then edited by hand. The code was written with the help of Claude (Anthropic). Everything is listed in the credits: https://the-sunken-covenant.web.app/credits.html
 
-For Armor Games specifically:
-- It is HTML5 only and runs in an iframe; online play goes through the game's own Firebase backend, so nothing is needed on your side
-- I can add your logo and links to the splash and menus, a "More games" link, or a version that only runs on your domain for the length of an exclusive
-- I can send you a private build and its size, and adapt it to whatever your site needs
+I'd be glad to hear which kind of support you would consider (branding and links, timed site exclusivity, or something else) and to see your standard terms. Two things I'd like to understand early: whether your branding could apply only to the version published on Armor Games, and how long a licence or exclusivity period usually lasts.
 
-Would you be interested in taking a look? If the publishing side has changed, I'd be grateful for a pointer to the right person.
+No pet photos yet, I'm afraid, but there is a Kraken.
 
 Thank you for your time,
 
 ${SIGNATURE}`,
   },
   portalsdk: {
-    rev: 2,
+    rev: 3,
     name: 'Portal with SDK (CrazyGames, Poki, GameDistribution…)',
     subject: 'Submission: The Sunken Covenant — 1v1 naval strategy for {{portal}}',
     body: `Hi {{contact}},
@@ -91,7 +95,7 @@ Thank you,
 ${SIGNATURE}`,
   },
   followup: {
-    rev: 2,
+    rev: 3,
     name: 'Follow-up (10 days later)',
     subject: 'Re: The Sunken Covenant — a 1v1 naval strategy game for {{portal}}',
     body: `Hi {{contact}},
