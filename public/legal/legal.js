@@ -4,6 +4,8 @@ const LEGAL = {
   country: { en: 'Spain', es: 'España' },
   contact: 'soymachine@gmail.com',
   updated: { en: '24 November 2026', es: '24 de noviembre de 2026' },
+  // The credits change with the art, apart from the privacy policy and terms.
+  creditsUpdated: { en: '8 December 2026', es: '8 de diciembre de 2026' },
 };
 
 (() => {
