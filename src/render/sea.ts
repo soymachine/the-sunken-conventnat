@@ -309,6 +309,20 @@ void main() {
     col = mix(col, INK * 3.0, rim * (0.74 + 0.2 * swirl));
     col = mix(col, vec3(0.6, 0.42, 0.14), rim * smoothstep(0.9, 1.0, swirl) * 0.35);
     vec2 cell = floor(p), inCell = fract(p);
+    // The Kraken turns the chart to night: the paper goes a moonlit deep blue (its texture still shows), the ink
+    // glows amber, and the squares' grid is traced in amber so every square of the chart can still be told apart.
+    // Drawn before the tints and boxes so an aim or a spyglass patch reads clearly on top of it.
+    if (uNight > 0.001) {
+      float lum = dot(col, vec3(0.3, 0.59, 0.11));
+      vec3 moon = col * vec3(0.2, 0.25, 0.34) + vec3(0.025, 0.035, 0.06);
+      vec3 night = mix(vec3(0.85, 0.55, 0.16), moon, smoothstep(0.0, 0.07, lum));
+      float gd = min(min(inCell.x, inCell.y), min(1.0 - inCell.x, 1.0 - inCell.y));
+      float grid = smoothstep(0.035, 0.0, gd) * (0.75 + 0.25 * sin(uTime * 1.6 + (cell.x + cell.y) * 0.5));
+      night = mix(night, vec3(0.95, 0.66, 0.24), grid * 0.7);
+      // Alternate squares a touch lighter, like a faint chequer, so a square is easy to count.
+      night *= 1.0 + 0.1 * mod(cell.x + cell.y, 2.0);
+      col = mix(col, night, uNight);
+    }
     vec4 hl = texture2D(uHl, (cell + 0.5) / uN);
     if (hl.a > 0.0) {
       float rim = smoothstep(0.0, 0.06, min(min(inCell.x, inCell.y), min(1.0 - inCell.x, 1.0 - inCell.y)));
@@ -347,10 +361,6 @@ void main() {
       col = mix(col, uScanCol, clamp(glow, 0.0, 1.0) * 0.75 * fade);
       if (st > 1.6) glow = 0.0;
     }
-    // The Kraken turns the chart to night: paper goes dark, ink glows amber.
-    float lum = dot(col, vec3(0.3, 0.59, 0.11));
-    vec3 night = mix(vec3(0.4, 0.24, 0.05), vec3(0.012, 0.01, 0.008), smoothstep(0.0, 0.07, lum));
-    col = mix(col, night, uNight);
   }
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
