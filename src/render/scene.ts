@@ -1,7 +1,7 @@
 // three.js view of the two sea charts. Ships are persistent objects that glide,
 // ride the swell and sink; everything else is rebuilt from the public state.
 import * as THREE from 'three';
-import { Pub, SidePub, maelstromIn } from '../game/engine';
+import { MAEL_WARN, Pub, SidePub, maelstromIn } from '../game/engine';
 import { PAL } from '../ui/palette';
 import { Kind, N, START_COLS, Ship, ShotOutcome, ZONE, headingOf, inBoard, shipCells } from '../game/rules';
 import { Fx } from './fx';
@@ -24,10 +24,14 @@ export interface View { pub: Pub; me: 0 | 1; ships: Ship[]; selectedId?: number 
   /** Blows still on their way: keys `side:x,y` whose marks and damage must not show yet. */
   hide?: Set<string>;
   /** Translucent previews of where a ship would lie after a turn. */
-  ghosts?: Ghost[] }
+  ghosts?: Ghost[];
+  /** My ships the maelstrom has ('drowned') or is about to have ('doomed'): their hulls pulse red or amber. */
+  danger?: Record<number, 'drowned' | 'doomed'> }
 export interface Ghost { kind: Kind; len: number; x: number; y: number; dir: 'h' | 'v'; rev: boolean; from: [number, number]; pivot: [number, number]; state: 'hot' | 'idle' | 'bad';
   /** Draw the translucent ship itself (only for the turn being pointed at), not just its arrow. */
-  ship: boolean }
+  ship: boolean;
+  /** Draw the arc and arrowhead of the bow's sweep (not for turning about, which only shows the ship). */
+  arrow?: boolean }
 export type Sound = 'cannon' | 'splash' | 'hit' | 'clang' | 'sink' | 'coin' | 'glass' | 'roar' | 'thunder' | 'gull' | 'treasure' | 'plunge' | 'whistle' | 'slam' | 'explosion' | 'mast' | 'steam' | 'bottleThrow' | 'bottleSplash';
 
 // Red and amber follow the colour-blind setting (src/ui/palette.ts).
@@ -127,6 +131,10 @@ interface ShipObj {
   handled?: boolean; lift: number; fires: THREE.Vector3[]; cells: [number, number][]; fresh: boolean;
   /** Smoothed speed over the water, for the wake. */
   way?: number;
+  /** A turn under way: she swings round the square she turns about (`at`), from `from` (position and yaw) by `by`. */
+  /** The maelstrom threatens her: her hull pulses red ('drowned') or amber ('doomed'). */
+  danger?: 'drowned' | 'doomed';
+  arc?: { at: THREE.Vector3; from: THREE.Vector3; yaw0: number; by: number; t0: number; dur: number };
   /** The deck gun is being laid on a target: leave it be. */
   laying?: boolean;
   /** Seen only through the Long Glass: drawn inside its patch and nowhere else. */
@@ -741,9 +749,24 @@ export class SeaScene {
     for (const o of this.ships.values()) {
       if (o.fresh) { o.root.position.copy(o.pos); o.root.rotation.y = o.yaw; o.fresh = false; }
       const before = o.root.position.clone();
-      o.root.position.lerp(o.pos, k);
-      const swing = Math.atan2(Math.sin(o.yaw - o.root.rotation.y), Math.cos(o.yaw - o.root.rotation.y));
-      o.root.rotation.y += swing * k;
+      let swing: number;
+      if (o.arc) {
+        // Round the turning square: the hull's offset from it turns with her, and any spring she warped on
+        // (her new middle not where the swing alone would put it) is taken up as she comes round.
+        const r = o.arc, u = Math.min(1, (this.time - r.t0) / r.dur), e = u * u * (3 - 2 * u), th = r.by * e;
+        const off = r.from.clone().sub(r.at), c = Math.cos(th), sn = Math.sin(th);
+        const swung = new THREE.Vector3(off.x * c + off.z * sn, 0, -off.x * sn + off.z * c).add(r.at);
+        const end = new THREE.Vector3(off.x * Math.cos(r.by) + off.z * Math.sin(r.by), 0, -off.x * Math.sin(r.by) + off.z * Math.cos(r.by)).add(r.at);
+        o.root.position.copy(swung).add(o.pos.clone().sub(end).multiplyScalar(e));
+        o.root.rotation.y = r.yaw0 + th;
+        // She heels into the turn, most in the middle of it.
+        swing = Math.sign(r.by) * Math.sin(u * Math.PI) * 0.35;
+        if (u >= 1) { o.arc = undefined; o.root.position.copy(o.pos); o.root.rotation.y = o.yaw; }
+      } else {
+        o.root.position.lerp(o.pos, k);
+        swing = Math.atan2(Math.sin(o.yaw - o.root.rotation.y), Math.cos(o.yaw - o.root.rotation.y));
+        o.root.rotation.y += swing * k;
+      }
       const sea = this.seas[o.side], p = o.root.position;
       // A ship sunk by the last blow stays afloat a beat (she has just been hit), then her magazine goes up.
       if (o.state === 'afloat' && o.sinkAt !== undefined && !o.handled && this.time >= o.sinkAt) {
@@ -762,6 +785,10 @@ export class SeaScene {
         o.tilt.position.y += (waveH(p.x, p.z, t) * bob + o.lift - o.tilt.position.y) * Math.min(1, k * 2);
         o.tilt.rotation.x = bob * (0.04 * Math.sin(t * 1.25 + o.phase) - Math.atan2(beam, 0.6)) + turning * 0.5;
         o.tilt.rotation.z = bob * (0.015 * Math.sin(t * 0.9 + o.phase * 2.3) + Math.atan2(fore, half * 2)) - Math.min(0.06, speed * 0.02);
+        if (o.danger) {
+          const pulse = 0.5 + 0.5 * Math.sin(t * (o.danger === 'drowned' ? 6 : 3.5));
+          for (const m of o.model.mats) { m.uniforms.uTint.value.setHex(o.danger === 'drowned' ? C.wax : C.amber); m.uniforms.uTintAmt.value = (o.danger === 'drowned' ? 0.3 : 0.15) + 0.35 * pulse; }
+        }
         // The wake builds quickly under way and lingers a moment after she stops, as real wakes do.
         const want = Math.min(1, speed / 1.2), was = o.way ?? 0;
         o.way = was + (want - was) * Math.min(1, dt * (want > was ? 6 : 0.7));
@@ -940,8 +967,18 @@ export class SeaScene {
 
   private aim(o: ShipObj, s: Pick<Ship, 'x' | 'y' | 'dir' | 'len' | 'rev'>) {
     const cs = shipCells(s), a = cellCenter({ side: o.side, x: cs[0][0], y: cs[0][1] }), b = cellCenter({ side: o.side, x: cs[cs.length - 1][0], y: cs[cs.length - 1][1] });
+    const yaw = [0, -Math.PI / 2, Math.PI, Math.PI / 2][headingOf(s)];
+    // A new heading on a ship already afloat: she swings round in an arc about the square she turns on (the one
+    // her old and new places share), instead of sliding and spinning at once.
+    const by = Math.atan2(Math.sin(yaw - o.yaw), Math.cos(yaw - o.yaw));
+    if (!o.fresh && o.state === 'afloat' && Math.abs(by) > 0.1 && !calm && this.last?.pub.phase === 'battle') {
+      const shared = cs.filter(([x, y]) => o.cells.some(([p, q]) => p === x && q === y));
+      const at = shared.length === 1 ? cellCenter({ side: o.side, x: shared[0][0], y: shared[0][1] }) : o.pos.clone();
+      // About, she comes round the way her bow is already falling off; otherwise the short way.
+      o.arc = { at, from: o.root.position.clone(), yaw0: o.root.rotation.y, by: Math.abs(Math.abs(by) - Math.PI) < 1e-3 ? Math.PI : by, t0: this.time, dur: 0.75 + Math.abs(by) * 0.35 };
+    }
     o.pos.copy(a).add(b).multiplyScalar(0.5);
-    o.yaw = [0, -Math.PI / 2, Math.PI, Math.PI / 2][headingOf(s)];
+    o.yaw = yaw;
     o.cells = cs;
   }
 
@@ -1074,6 +1111,7 @@ export class SeaScene {
       const sel = s.id === v.selectedId;
       o.lift = sel && v.lifted ? 0.45 : 0;
       for (const m of o.model.mats) { m.uniforms.uTint.value.setHex(v.invalid ? C.wax : C.amber); m.uniforms.uTintAmt.value = sel ? 0.5 : 0; }
+      o.danger = sel ? undefined : v.danger?.[s.id];
     }
     for (const s of v.pub.sides[foe].sunk) {
       const key = `e${s.kind}:${s.x},${s.y}`;
@@ -1130,7 +1168,9 @@ export class SeaScene {
     this.ambience(v.pub.phase !== 'over');
     for (const side of ['own', 'enemy'] as Side[]) {
       this.seas[side].setStorm(st ? st.row : null, st?.rows ?? 3);
-      this.seas[side].setRing(v.pub.ring, maelstromIn(v.pub) === 1 ? v.pub.ring + 1 : 0);
+      // The next ring to go under is marked from MAEL_WARN rounds out, so there is time to bring ships in.
+      const left = maelstromIn(v.pub);
+      this.seas[side].setRing(v.pub.ring, left !== null && left <= MAEL_WARN ? v.pub.ring + 1 : 0);
       // Low cloud over the front, sized to it: a single row gets a thin band. Seen from above at a slant, a cloud
       // shows over squares further off than the ones under it, so each is set nearer by its height.
       if (st) for (let i = 0; i < 9; i++) {
@@ -1197,6 +1237,7 @@ export class SeaScene {
       root.rotation.y = [0, -Math.PI / 2, Math.PI, Math.PI / 2][headingOf(gh)];
       root.userData.y0 = 0.12;
       this.ghosts.add(root);
+      if (gh.arrow === false) continue;
       // The sweep of the bow, as an arc with an arrowhead.
       const bow = gh.rev ? cs[0] : cs[cs.length - 1];
       // The arrowhead stands at least a square and a half out from the pivot, so a small ship's choices are as easy to see and hit as a big one's.

@@ -121,7 +121,10 @@ export function botAct(c: Client, rnd: Rnd = Math.random): boolean {
       if (s.sunk || !risk(s)) continue;
       const n = c.reach(s.id);
       if (n && risk(ahead(s, n)) < risk(s)) return c.sail(s.id, 1, n);
-      for (const w of WAYS) if (c.canTurn(s.id, w) && risk(turned(s, w)) < risk(s)) return c.turn(s.id, w);
+      for (const w of WAYS) if (c.canTurn(s.id, w) && risk(turned(s, w, c.ships)) < risk(s)) return c.turn(s.id, w);
+      // Bow to the rim and no room to turn: back her off, or bring her about.
+      if (c.reach(s.id, -1) && risk(ahead(s, -1)) < risk(s)) return c.sail(s.id, -1, 1);
+      if (c.canTurn(s.id, 'about') && c.reach(s.id) === 0) return c.turn(s.id, 'about');
     }
   }
 

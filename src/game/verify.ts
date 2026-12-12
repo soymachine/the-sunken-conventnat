@@ -1,7 +1,7 @@
 // After the battle each captain reveals their placement and hidden moves.
 // Replaying them against the public log shows whether every answer was honest.
 import { Act, Mode, Msg, Placement, commitHash, dropSquare, newPub, reduce } from './engine';
-import { CellResult, FLEETS, N, Revealed, driftFleet, headingOf, safe, Role, Ship, XY, countScan, inZone, peekShips, fits, inKraken, legalPlacement, repairShip, resolveAttack, rimCells, sailShip, shipCells, turnShip } from './rules';
+import { CellResult, FLEETS, N, Revealed, driftFleet, headingOf, safe, Role, Ship, XY, countScan, inZone, peekShips, fits, inKraken, legalPlacement, repairShip, resolveAttack, rimCells, sailShip, shipCells, turnShip, turnCost } from './rules';
 
 // Compare by value: a database may hand objects back with their keys in another order.
 const sig = (rs: CellResult[]) => rs.map((r) => [r.x, r.y, r.r, r.ship ? [r.ship.kind, r.ship.x, r.ship.y, r.ship.dir] : 0, r.cargo ? 1 : 0].join()).join('|');
@@ -31,12 +31,24 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
   const acts: Act[] = [...(reveal.acts || [])];
   const p = newPub(seed, mode);
   let expect: string | null = null, drown: string | null = null, laden = 0, shield = false;
+  // The fleet before the last move, while that move could still be taken back.
+  let before: { ships: Ship[]; laden: number } | null = null;
   for (const m of log) {
+    if (m.by === who && m.t === 'undo') {
+      const a = acts.shift();
+      if (!a || a.k !== 'undo' || !before) return 'a move was taken back that could not be';
+      for (const s of ships) { const b = before.ships.find((q) => q.id === s.id); if (b) Object.assign(s, b); }
+      laden = before.laden;
+      before = null;
+      continue;
+    }
+    if (m.by === who && m.t !== 'note') before = null;
     if (m.by === who && (m.t === 'move' || m.t === 'repair')) {
       const a = acts.shift();
-      if (!a) return 'a hidden move was not disclosed';
+      if (!a || a.k === 'undo') return 'a hidden move was not disclosed';
       if (m.t === 'repair') { if (a.k !== 'repair' || !repairShip(ships, a.id, a.idx)) return 'an impossible repair'; }
       else {
+        before = { ships: JSON.parse(JSON.stringify(ships)), laden };
         const moving = ships.find((s) => s.id === a.id), k = p.kraken;
         if (k && k.side === who && moving && shipCells(moving).some(([x, y]) => inKraken(k.x, k.y, x, y))) return 'a ship held by the Kraken moved';
         if (a.k === 'sail') {
@@ -44,7 +56,13 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
           const w = p.wind, head = moving && w !== undefined && w >= 0 && (headingOf(moving) + 2) % 4 === w;
           const debris = sailShip(ships, a.id, a.delta, a.steps, p.sides[who].cmd === 'stormcaller' && head ? -1 : w);
           if (!debris || cells(debris) !== cells(m.debris || [])) return 'a ship sailed where it could not, or hid its wreckage';
-        } else if (a.k !== 'turn' || !turnShip(ships, a.id, a.way)) return 'an impossible turn';
+        } else {
+          if (a.k !== 'turn' || !moving) return 'an impossible turn';
+          // A turn that costs more than one point must have been paid for in full.
+          if (Math.max(1, m.ap || 1) !== turnCost(moving, a.way)) return 'a turn was not paid for in full';
+          if (!turnShip(ships, a.id, a.way)) return 'an impossible turn';
+        }
+        if (a.k === 'sail' && (m.ap || 1) !== 1) return 'a move was paid for wrongly';
         if (moving?.kind === 'merchant') {
           if (++laden >= 2 && m.wake === undefined) return 'the merchantman ran under full sail and hid its wake';
           if (!!m.home !== shipCells(moving).some(([x]) => x === N - 1)) return 'the merchantman did not truly reach home';

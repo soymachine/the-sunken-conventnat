@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { botAct, driveBot } from './bot';
 import { Client, Msg, maelstromIn } from './engine';
 import { verify } from './verify';
-import { FLEET, FLEETS, N, Ship, attackCells, becalmed, countScan, driftFleet, fits, flooded, randomFleet, repairShip, resolveAttack, sailMax, sailReach, sailShip, shipCells, turnShip } from './rules';
+import { FLEET, FLEETS, N, Ship, attackCells, becalmed, countScan, driftFleet, fits, flooded, randomFleet, repairShip, resolveAttack, rimCells, sailMax, sailReach, sailShip, shipCells, turnCost, turnShip } from './rules';
 import { Bus } from '../net/session';
 
 function seeded(seed: number) {
@@ -90,13 +90,16 @@ describe('resolution', () => {
     expect(sailReach(ships, 0, 1)).toBe(0);
     expect(turnShip(ships, 0)).toBe(false);
   });
-  it('a damaged ship leaves debris and cannot turn after two hits', () => {
+  it('a damaged ship leaves debris, and after two hits turns only at an extra point', () => {
     const ships = [mk(0, 'frigate', 4, 3, 3, 'h')];
     ships[0].hits[0] = true;
     expect(sailShip(ships, 0, 1, 1)).toEqual([[3, 3]]);
+    expect(turnCost(ships[0], 'right')).toBe(1);
     expect(turnShip(ships, 0)).toBe(true);
     ships[0].hits[1] = true;
-    expect(turnShip(ships, 0)).toBe(false);
+    expect(turnCost(ships[0], 'right')).toBe(2);
+    expect(turnCost(ships[0], 'about')).toBe(3);
+    expect(turnShip(ships, 0)).toBe(true);
   });
   it('the spyglass counts cells afloat in a 5×5 patch', () => {
     const ships = [mk(0, 'line', 5, 0, 0, 'h'), mk(1, 'cutter', 2, 10, 10, 'h')];
@@ -107,10 +110,13 @@ describe('resolution', () => {
 });
 
 describe('headings', () => {
-  it('ships sail only ahead, whichever way they face', () => {
+  it('ships sail ahead, or back one square astern, whichever way they face', () => {
     const east = [mk(0, 'frigate', 4, 3, 3, 'h')], west = [{ ...mk(0, 'frigate', 4, 3, 3, 'h'), rev: true }];
-    expect(sailReach(east, 0, -1)).toBe(0);
-    expect(sailShip(east, 0, -1, 1)).toBeNull();
+    expect(sailReach(east, 0, -1)).toBe(1);
+    expect(sailShip(east, 0, -1, 2)).toBeNull();
+    expect(sailShip(east, 0, -1, 1)).toEqual([]);
+    expect(east[0].x).toBe(2);
+    expect(sailShip(east, 0, 1, 1)).toEqual([]);
     expect(sailShip(east, 0, 1, 1)).toEqual([]);
     expect(east[0].x).toBe(4);
     expect(sailShip(west, 0, 1, 1)).toEqual([]);
@@ -480,11 +486,9 @@ describe('the covenant', () => {
     expect(maelstromIn(a.pub)).toBe(1);
     for (let guard = 0; guard < 400 && a.pub.phase === 'battle' && a.pub.round < 23; guard++) (a.myTurn ? a : b).endTurn();
     expect(a.pub.ring).toBe(2);
-    // a's line lies along the top rim and drowns whole at ring 1; the rest sit on column 0 and lose a section per ring.
-    expect(a.ships[0].sunk).toBe(true);
-    expect(a.ships.slice(1).map((s) => s.hits.slice(0, 2))).toEqual([[true, true], [true, true], [true, true], [true, true]]);
-    expect(a.ships[4].sunk).toBe(true);
-    expect(a.side.seals).toBe(2);
+    // a's line lies along the top rim and the rest sit on column 0: the maelstrom takes one section of each a time.
+    for (const m of bus.log) if (m.t === 'drowned') expect(m.results.length).toBeLessThanOrEqual(5);
+    expect(a.ships[0].hits.filter(Boolean).length).toBeGreaterThan(0);
     expect(b.ships.every((s) => !s.hits.some(Boolean))).toBe(true);
     expect(a.pub).toEqual(b.pub);
     for (let guard = 0; guard < 400 && a.pub.phase === 'battle'; guard++) (a.myTurn ? a : b).endTurn();
@@ -657,16 +661,18 @@ describe('the maelstrom leaves no ship afloat in drowned water', () => {
     for (let guard = 0; guard < 400 && a.pub.phase === 'battle'; guard++) (a.myTurn ? a : b).endTurn();
     expect(await verify(bus.log, 0, 'classic', 7)).toBeNull();
   });
-  it('a ship that strays into drowned water goes under as her captain\'s turn ends', async () => {
+  it('a ship that strays into drowned water loses a section as her captain\'s turn ends', async () => {
     const { bus, a, b } = await duel();
     until(a, b, 21);
     if (!b.myTurn) a.endTurn();
     // b's cutter is carried onto the drowned rim (as a current or a careless helm might).
     const cutter = b.ships.find((s) => s.kind === 'cutter')!;
-    cutter.x = 0; cutter.y = 13;
+    cutter.x = 0; cutter.y = 12; cutter.dir = 'v'; cutter.rev = false;
+    // One section goes under as each of her captain's turns ends (the rest is tested on the rules alone).
     b.endTurn();
-    expect(cutter.sunk).toBe(true);
-    expect(a.pub.sides[1].sunk.some((s) => s.kind === 'cutter')).toBe(true);
+    expect(cutter.hits.filter(Boolean).length).toBe(1);
+    expect(cutter.sunk).toBe(false);
+    expect(a.pub.sides[1].sunk.length).toBe(0);
     expect(a.pub).toEqual(b.pub);
     // The stray was never disclosed as a move, so b's log does not verify; a's still does.
     for (let guard = 0; guard < 400 && a.pub.phase === 'battle'; guard++) (a.myTurn ? a : b).endTurn();
@@ -762,5 +768,76 @@ describe('forfeit', () => {
     expect(b.resign()).toBe(false);
     while (!bus.log.some((m) => m.t === 'reveal' && m.by === 1)) await tick();
     expect(await verify(bus.log, 1, 'classic', 9)).toBeNull();
+  });
+});
+
+describe('getting out of a corner', () => {
+  it('warps round on a spring when the plain turn would run her off the chart', () => {
+    // A Ship of the Line along the top edge, heading east: about her middle, a turn to port would put her bow off the chart.
+    const s = [mk(0, 'line', 5, 4, 0, 'h')];
+    expect(turnShip(s, 0, 'left')).toBe(true);
+    expect(s[0]).toMatchObject({ dir: 'v', rev: true });
+    expect(shipCells(s[0]).every(([x, y]) => x >= 0 && y >= 0 && x < N && y < N)).toBe(true);
+    // The section she turned about stayed put: one of her squares is one she lay on before.
+    expect(shipCells(s[0]).some(([x, y]) => y === 0 && x >= 4 && x <= 8)).toBe(true);
+  });
+  it('with her bow against the edge she can back off, or turn about where she lies', () => {
+    const s = [mk(0, 'frigate', 4, N - 4, 5, 'h')];
+    expect(sailReach(s, 0, 1)).toBe(0);
+    expect(sailReach(s, 0, -1)).toBe(1);
+    expect(turnShip(s, 0, 'about')).toBe(true);
+    expect(s[0]).toMatchObject({ x: N - 4, y: 5, dir: 'h', rev: true });
+    expect(turnCost(s[0], 'about')).toBe(2);
+    expect(turnCost(mk(1, 'cutter', 2, 0, 0, 'h'), 'about')).toBe(1);
+  });
+  it('turning about keeps the damage on the same timbers', () => {
+    const s = [mk(0, 'schooner', 3, 2, 2, 'h')];
+    s[0].hits[0] = true; // her stern, on the west
+    turnShip(s, 0, 'about');
+    expect(shipCells(s[0])[s[0].hits.indexOf(true)]).toEqual([2, 2]);
+  });
+  it('a ship taking water cannot back off', () => {
+    const s = [mk(0, 'frigate', 4, 3, 3, 'h')];
+    s[0].hits[1] = true; resolveAttack(s, [[4, 3]], false);
+    expect(sailReach(s, 0, -1)).toBe(0);
+  });
+  it('the maelstrom takes one section of a ship at a time, then floods the struck ones', () => {
+    const s = [mk(0, 'cutter', 2, 0, 0, 'h')];
+    expect(rimCells(s, 1)).toEqual([[0, 0]]);
+    resolveAttack(s, rimCells(s, 1), false, false, true);
+    expect(rimCells(s, 1)).toEqual([[1, 0]]);
+    resolveAttack(s, rimCells(s, 1), false, false, true);
+    expect(s[0].sunk).toBe(true);
+    const l = [mk(1, 'frigate', 4, 0, 5, 'h')]; // only her stern lies in the rim
+    l[0].hits[0] = true;
+    expect(rimCells(l, 1)).toEqual([[0, 5]]);
+  });
+  it('a move can be taken back, its points return, and the log still verifies; a false undo is caught', async () => {
+    const { bus, a, b } = await duel();
+    const me = a.myTurn ? a : b, s = me.ships.find((q) => me.reach(q.id) > 0)!, at = [s.x, s.y];
+    expect(me.sail(s.id, 1, 1)).toBe(true);
+    expect(me.pub.ap).toBe(2);
+    expect(me.canUndo()).toBe(true);
+    expect(me.undo()).toBe(true);
+    expect([s.x, s.y]).toEqual(at);
+    expect(me.pub.ap).toBe(3);
+    expect(me.canUndo()).toBe(false);
+    expect(a.pub).toEqual(b.pub);
+    sinkAll(me === a ? b : a, me);
+    expect(await verify(bus.log, me.me, 'classic', 7)).toBeNull();
+    // The undo claimed without the move being taken back in the revealed record.
+    const forged: Msg[] = bus.log.map((m) => (m.t === 'reveal' && m.by === me.me ? { ...m, acts: m.acts.filter((q) => q.k !== 'undo') } : m));
+    expect(await verify(forged, me.me, 'classic', 7)).not.toBeNull();
+  });
+  it('an expensive turn must be paid in full', async () => {
+    const { bus, a, b } = await duel();
+    const me = a.myTurn ? a : b, line = me.ships.find((q) => q.len === 5)!;
+    expect(me.canTurn(line.id, 'about')).toBe(true);
+    expect(me.turn(line.id, 'about')).toBe(true);
+    expect(me.pub.ap).toBe(1);
+    sinkAll(me === a ? b : a, me);
+    expect(await verify(bus.log, me.me, 'classic', 7)).toBeNull();
+    const cheap: Msg[] = bus.log.map((m) => (m.t === 'move' && m.by === me.me ? { ...m, ap: undefined } : m));
+    expect(await verify(cheap, me.me, 'classic', 7)).toMatch(/paid/);
   });
 });

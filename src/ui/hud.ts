@@ -1,5 +1,5 @@
 // Oak-and-brass HUD drawn with DOM + SVG over the 3D canvas.
-import { CMDS, CMD_USES, Client, Cmd, TIDE, GALE_EVERY, SEASON, SPY, krakenSeals, maelstromIn, mayBuy, price, roleOf } from '../game/engine';
+import { CMDS, CMD_USES, Client, Cmd, TIDE, GALE_EVERY, MAEL_WARN, SEASON, SPY, krakenSeals, maelstromIn, mayBuy, price, roleOf, shipDanger } from '../game/engine';
 import { CMD_INFO } from './commanders';
 import { CVD_OFFERED, colourBlind } from './palette';
 import { CursorStyle, applyCursors } from './cursors';
@@ -13,6 +13,9 @@ import { ITEMS, ITEM_HELP, ITEM_IDS, Item, MAX_ITEMS } from '../game/powerups';
 import { FLEETS, N, Role, shipCells } from '../game/rules';
 
 export type Tool = 'broadside' | 'chain' | 'spy' | Item | 'bindLater' | 'bindSooner' | 'squall' | 'gale' | 'sound' | 'double';
+/** One manoeuvre on the helm bar: `why` says why it cannot be made now. */
+export interface HelmOpt { id: string; icon: string; label: string; key: string; ap: number; ok: boolean; why: string; tip: string }
+export interface HelmState { x: number; y: number; opts: HelmOpt[] }
 export type Mode = 'fire' | 'sail' | 'turn' | 'power' | 'kraken' | 'pact' | Tool;
 
 /** The two invented captains of the Convoy mode. */
@@ -217,6 +220,9 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       <div class="logPanel card" id="logPanel" hidden><h2>Captain's log</h2><ol></ol><p class="meta">Newest first. Press L to open or close.</p></div>
       <div class="shopTip" id="shopTip" role="tooltip" hidden></div>
       <div class="shipMenu" id="shipMenu" hidden><button type="button"></button></div>
+      <p class="maelWarn" id="maelWarn" role="status" hidden></p>
+      <div class="helmBar" id="helmBar" hidden role="toolbar" aria-label="Orders for this ship"></div>
+      <button type="button" class="undoBtn" id="undoBtn" hidden title="Take back your last move (Ctrl+Z)">↶ <span>Undo move</span></button>
       <form class="compose card" id="compose" hidden>
         <h2>A message in a bottle</h2>
         <label for="noteText" class="meta">One a turn, for the other captain's eyes. It costs nothing.</label>
@@ -753,6 +759,44 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     m.hidden = false;
   }
 
+  /**
+   * The helm of the selected ship: every manoeuvre she has, beside her, with its cost. One she cannot make now is
+   * greyed out and says why. Pointing at one previews it on the chart (`hover`).
+   */
+  helmBar(st: HelmState | null, on?: { pick(id: string): void; hover(id: string | null): void }) {
+    const bar = this.q<HTMLElement>('#helmBar');
+    if (!st) { if (!bar.hidden) { bar.hidden = true; on?.hover(null); } this.helmKey = ''; return; }
+    const key = JSON.stringify(st.opts);
+    if (key !== this.helmKey) {
+      this.helmKey = key;
+      bar.innerHTML = st.opts.map((o) => `<button type="button" data-helm="${o.id}"${o.ok ? '' : ' disabled'} title="${esc(o.ok ? o.tip : o.why)}"><b>${o.icon}</b><span>${esc(o.label)}</span><kbd>${o.key}</kbd><i class="cost">${o.ap}</i></button>`).join('');
+      bar.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+        b.onclick = (e) => { e.stopPropagation(); on?.pick(b.dataset.helm!); };
+        b.onpointerenter = () => on?.hover(b.dataset.helm!);
+        b.onpointerleave = () => on?.hover(null);
+      });
+    }
+    // Above the ship, or below her when she lies near the top of the screen, kept on the screen and clear of her hull.
+    const w = bar.offsetWidth || 420, h = bar.offsetHeight || 64, above = st.y - h - 70;
+    bar.style.left = Math.max(8, Math.min(innerWidth - w - 8, st.x - w / 2)) + 'px';
+    bar.style.top = (above >= 170 ? above : Math.min(innerHeight - h - 8, st.y + 60)) + 'px';
+    bar.hidden = false;
+  }
+  private helmKey = '';
+  /** The standing maelstrom warning (red while a ship is already in drowned water), or none. */
+  maelWarn(text: string | null, urgent = false) {
+    const w = this.q<HTMLElement>('#maelWarn');
+    if (w.textContent !== (text ?? '')) w.textContent = text ?? '';
+    w.hidden = !text;
+    w.classList.toggle('urgent', urgent);
+  }
+  /** The button that takes back the last move, shown while it can. */
+  undoButton(show: boolean, undo?: () => void) {
+    const b = this.q<HTMLButtonElement>('#undoBtn');
+    b.hidden = !show;
+    if (undo) b.onclick = () => undo();
+  }
+
   setHint(text: string) { this.q('#hint').textContent = text; }
 
   update(c: Client, mode: Mode, note = '') {
@@ -843,9 +887,10 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       const f = FLEETS[role].find((q) => q.kind === s.kind)!;
       const pips = s.hits.map((h, i) => `<i class="${s.floods?.[i] ? 'flood' : h ? 'hit' : ''}"></i>`).join('');
       const hurt = s.hits.filter(Boolean).length, holed = (s.floods || []).filter(Boolean).length;
-      const state = s.sunk ? 'Sunk' : s.chained ? 'Pinned by chain shot' : holed ? `${hurt} hit · ${holed} holed` : hurt ? `${hurt} of ${s.len} sections hit` : 'Undamaged';
+      const danger = shipDanger(p, s);
+      const state = s.sunk ? 'Sunk' : danger === 'drowned' ? 'In the maelstrom: sail her clear!' : danger === 'doomed' ? 'On the next ring to go under' : s.chained ? 'Pinned by chain shot' : holed ? `${hurt} hit · ${holed} holed` : hurt ? `${hurt} of ${s.len} sections hit` : 'Undamaged';
       const trait = TRAIT_HELP[f.trait] ?? f.trait;
-      return `<li class="${s.sunk ? 'sunk' : ''}${s.chained ? ' pinned' : ''}" data-cls="${esc(s.cls)}" data-state="${esc(state)}" data-trait="${esc(f.trait + ': ' + trait)}"><span class="pips">${pips}</span></li>`;
+      return `<li class="${s.sunk ? 'sunk' : ''}${s.chained ? ' pinned' : ''}${danger ? ' ' + danger : ''}" data-cls="${esc(s.cls)}" data-state="${esc(state)}" data-trait="${esc(f.trait + ': ' + trait)}"><span class="pips">${pips}</span></li>`;
     }).join('');
 
     const belt: string[] = [];
@@ -862,9 +907,9 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       // Fire, Sail and Turn are cards too; they always sit in the middle of the hand (placed below).
       orderCards = [];
       const order = (id: 'fire' | 'sail' | 'turn', name: string, help: string) => { const at = belt.length; tool(id, name, 1, mine && c.can(1), help); orderCards.push(belt.splice(at, 1)[0]); };
-      order('sail', 'Sail', 'Pick one of your ships, then a square ahead of her bow. With the wind she makes a square more; square-rigged ships cannot sail into it.');
+      order('sail', 'Sail', 'Pick one of your ships, then a square ahead of her bow, or the one astern. With the wind she makes a square more; square-rigged ships cannot sail into it, but any ship can back off a square.');
       order('fire', 'Fire', 'One shot at a square of enemy water.');
-      order('turn', 'Turn', 'Pick one of your ships and swing her bow a quarter to port or starboard about her middle. Ships with two hits cannot turn.');
+      order('turn', 'Turn', 'Pick one of your ships and swing her bow a quarter to port or starboard, or bring her about. Against an edge she warps round on another section. About costs 2 for the long ships; two hits, one more.');
       const sunk = (kind: 'line' | 'frigate' | 'cutter', cls: string) => (c.alive(kind) ? '' : `Your ${cls} has been sunk.`);
       // No Ship of the Line in the fleet (Blitz): no broadside card at all.
       if (c.ships.some((s) => s.kind === 'line')) tool('broadside', TOOLS.broadside.name, 2, c.can(2) && c.alive('line'), `${TOOL_HELP.broadside.text} Needs your Ship of the Line afloat.`, sunk('line', 'Ship of the Line'));
@@ -956,14 +1001,14 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     const g = this.q<HTMLElement>('#mael'), left = maelstromIn(p);
     g.hidden = p.mode === 'convoy' || p.phase !== 'battle';
     if (!g.hidden) {
-      g.classList.toggle('soon', left === 1); g.classList.toggle('spent', left === null);
+      g.classList.toggle('soon', left !== null && left <= MAEL_WARN); g.classList.toggle('spent', left === null);
       g.querySelector('b')!.textContent = left === null ? '—' : String(left);
       g.querySelector('small')!.innerHTML = left === null ? 'spent' : left === 1 ? 'next<br>round' : 'rounds';
       g.classList.toggle('two', left === 1);
       g.querySelectorAll('.notch').forEach((n, k) => n.classList.toggle('lit', k < p.ring));
       g.style.setProperty('--spin', `${left === null ? 0 : Math.max(1.2, Math.min(14, left * 0.9))}s`);
       this.maelHelp = left === null ? 'The maelstrom is spent: five rings have gone under and the middle 6×6 of each chart remains.'
-        : `From round 20 the maelstrom swallows the outer ring of both charts every other round, sinking whatever lies there, until the middle 6×6 remains. ${p.ring} of 5 rings drowned. ${left === 1 ? 'The next ring goes under at the start of the next round — the marked squares.' : `The next ring goes under in ${left} rounds.`}`;
+        : `From round 20 the maelstrom swallows the outer ring of both charts every other round, until the middle 6×6 remains. A ship in swallowed water loses a section each time her captain's turn ends. ${p.ring} of 5 rings drowned. ${left === 1 ? 'The next ring goes under at the start of the next round — the marked squares.' : `The next ring goes under in ${left} rounds.`}`;
     }
     obj.hidden = !parts.length || p.phase === 'over';
     obj.innerHTML = parts.join('');

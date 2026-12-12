@@ -1,11 +1,11 @@
 // Controller: lobby → session → one Client driving the scene and the HUD.
 import './ui/fonts';
 import './ui/hud.css';
-import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, roleOf } from './game/engine';
+import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, maelstromIn, roleOf, shipDanger } from './game/engine';
 import { PHRASES, SEA_WATER, cleanName, isPhrase } from './game/phrases';
 import { recordMatch } from './net/account';
 import { ITEMS, Item } from './game/powerups';
-import { Dir, Ship, Way, ZONE, ahead, attackCells, bowCell, cellName, clampZone, fits, headingOf, inBoard, legalPlacement, pivotCell, randomFleet, shipAt, shipCells, turned, MAELSTROM_ROUND, N, becalmed } from './game/rules';
+import { Dir, Ship, Way, ZONE, ahead, attackCells, bowCell, cellName, clampZone, fits, flooded, headingOf, inBoard, legalPlacement, pivotCell, randomFleet, shipAt, shipCells, turned, MAELSTROM_ROUND, N, becalmed } from './game/rules';
 import { verify } from './game/verify';
 import { QuickMatch, createRoom, firebaseConfigured, joinRoom, quickMatch } from './net/firebase';
 import { LocalSession, Session } from './net/session';
@@ -17,7 +17,7 @@ import { installErrorReporting } from './net/errors';
 import { PAL, setColourBlind } from './ui/palette';
 import { Tutorial } from './ui/tutorial';
 import { setCursorRotation } from './ui/cursors';
-import { Hud, Mode } from './ui/hud';
+import { HelmOpt, Hud, Mode } from './ui/hud';
 import { Lobby } from './ui/lobby';
 
 const INK = 0x0d0b08, FOG = 0xcfc4a8;
@@ -55,8 +55,8 @@ const HINTS: Record<string, string> = {
   sound: 'Soundings — click a square of enemy water to sound its row. Press R to sound its column instead.',
   double: 'Double-Shotted — pick a square of enemy water. If it hits, the ball flies on one square further. Press R to turn which way.',
   fire: 'Fire — pick a square in enemy waters. One point a shot.',
-  sail: 'Sail — pick one of your ships, then a square ahead of her bow. Ships cannot back up.',
-  turn: 'Turn — pick one of your ships, then click on the side her bow should swing to: an arrow marks each choice (or press Q for port, E for starboard).',
+  sail: 'Helm — pick one of your ships: her orders appear beside her. Click a square ahead of her bow, or the one astern, to sail there; or the side her bow should swing to, to turn.',
+  turn: 'Helm — pick one of your ships: her orders appear beside her. Click the side her bow should swing to (Q port, E starboard), or C to bring her about.',
   broadside: 'Broadside — three squares in a line. Press R to swing the line.',
   chain: 'Chain shot — a hit pins that ship for its next turn.',
   spy: 'Cutter’s glass — count hull sections in a 5×5 patch of enemy water.',
@@ -96,7 +96,7 @@ const hud = new Hud({
   note: (text) => { if (!c.note(text)) hud.log('One bottle a turn: yours is already cast.', 'bad'); },
   letterRead: () => scene.clearBottles(),
   buy: (item) => { if (c.buy(item)) setMode(item === 'winds' ? mode : item); },
-  endTurn: () => { if (!busy) c.endTurn(); },
+  endTurn: () => void endMyTurn(),
   shuffle: () => { if (canPlace()) { c.ships = randomFleet(Math.random, c.role); selected = lifted = null; refresh(); } },
   rotate: rotateLifted,
   ready: () => { if (!canPlace() || lifted) return; if (!legalPlacement(c.ships)) hud.log('The merchantman must start in the Colony: columns A to C.', 'bad'); else void c.ready(); },
@@ -377,7 +377,8 @@ function autoEnd() {
   stopCountdown();
   const spent = () => !!session && c.pub.phase === 'battle' && c.can() && c.pub.ap === 0 && !busy;
   if (!spent()) return;
-  let left = c.has('winds') && !c.pub.windsUsed ? AUTO_END_WINDS : AUTO_END_SECONDS;
+  // Holding Trade Winds, or with a move that can still be taken back, the captain gets a few seconds more.
+  let left = (c.has('winds') && !c.pub.windsUsed) || c.canUndo() ? AUTO_END_WINDS : AUTO_END_SECONDS;
   const tick = () => {
     if (!spent()) { stopCountdown(); return; }
     if (left <= 0) { stopCountdown(); c.endTurn(); return; }
@@ -468,7 +469,7 @@ function describe(m: Msg, mine: boolean) {
 }
 
 /** Announce storms, tides and the maelstrom once each as they arrive. */
-const seen = { storm: 0, tide: 0, ring: 0, seals: -1, warned: 0 };
+const seen = { storm: 0, tide: 0, ring: 0, seals: -1, warned: 0, mael: '' };
 function weather() {
   const p = c.pub;
   // The storm front is shown under the round in the status line, not as a passing notice.
@@ -486,6 +487,38 @@ function weather() {
   // Warn two rounds ahead that the sea will start to close in.
   if (p.mode !== 'convoy' && p.phase === 'battle' && p.round === MAELSTROM_ROUND - 2 && seen.warned !== p.round) { seen.warned = p.round; hud.log(`The sea darkens at the edges: from round ${MAELSTROM_ROUND} the maelstrom swallows the outer ring every other round. Bring your ships in!`, 'bad'); }
   if (p.ring !== seen.ring) { seen.ring = p.ring; if (p.ring) hud.log('The maelstrom swallows another ring of the chart!', 'bad'); }
+  // Once a turn, say plainly which of my ships the maelstrom has, or is about to have, with a low rumble.
+  const key = `${p.round}:${p.current}`, drowned = endangered('drowned'), doomed = endangered('doomed'), left = maelstromIn(p);
+  if (p.phase === 'battle' && key !== seen.mael && (drowned.length || doomed.length)) {
+    seen.mael = key;
+    if (drowned.length) hud.log(L(`${names(drowned)} ${drowned.length === 1 ? 'lies' : 'lie'} in the maelstrom: a section goes under each time your turn ends. Sail clear!`, `${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en el Maelstrom: pierde${drowned.length === 1 ? '' : 'n'} una sección cada vez que acaba tu turno. ¡Sal de ahí!`), 'bad');
+    if (doomed.length && left !== null) hud.log(L(`The maelstrom swallows the next ring ${left === 1 ? 'next round' : `in ${left} rounds`}: ${names(doomed)} ${doomed.length === 1 ? 'lies' : 'lie'} on it.`, `El Maelstrom se traga el siguiente anillo ${left === 1 ? 'la próxima ronda' : `en ${left} rondas`}: ${names(doomed)} ${doomed.length === 1 ? 'está' : 'están'} en él.`), 'bad');
+    if (!quiet) sfx.play('thunder');
+  }
+}
+/** My ships the maelstrom threatens in that way. */
+const endangered = (d: 'drowned' | 'doomed') => (session && c.pub.phase === 'battle' ? c.ships.filter((s) => shipDanger(c.pub, s) === d) : []);
+const L = (en: string, es: string) => (getLang() === 'es' ? es : en);
+const SHIP_ES: Record<string, string> = { 'Ship of the Line': 'el Navío de línea', Frigate: 'la Fragata', Ironclad: 'el Acorazado', Schooner: 'la Goleta', Cutter: 'el Cúter', Merchantman: 'el Mercante' };
+/** "Your Frigate and your Cutter", or the same in Spanish. */
+function names(ships: Ship[]) {
+  const n = ships.map((s) => (getLang() === 'es' ? SHIP_ES[s.cls] ?? s.cls : `your ${s.cls}`));
+  const s = n.length > 1 ? `${n.slice(0, -1).join(', ')} ${L('and', 'y')} ${n[n.length - 1]}` : n[0];
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+/** End my turn; with ships in drowned water, ask first, once a turn. */
+let askedAt = '';
+async function endMyTurn() {
+  if (busy || !myTurn()) return;
+  const drowned = endangered('drowned'), key = `${c.pub.round}`;
+  if (drowned.length && askedAt !== key) {
+    const yes = await hud.ask(L('Ships in the maelstrom', 'Barcos en el Maelstrom'),
+      L(`${names(drowned)} ${drowned.length === 1 ? 'lies' : 'lie'} in drowned water and will lose a section when your turn ends.`, `${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en aguas tragadas y perderá${drowned.length === 1 ? '' : 'n'} una sección al acabar tu turno.`),
+      L('End the turn', 'Terminar el turno'), L('Keep the helm', 'Seguir al timón'));
+    if (!yes) return;
+    askedAt = key;
+  }
+  if (myTurn() && !busy) c.endTurn();
 }
 
 /* ---------- view ---------- */
@@ -502,15 +535,63 @@ function setMode(m: Mode) {
   refresh();
 }
 
+/** The square under her stern. */
+const sternCell = (s: Ship): [number, number] => { const cs = shipCells(s); return s.rev ? cs[cs.length - 1] : cs[0]; };
 function sailTargets(s: Ship): { cell: Cell; delta: 1 | -1; steps: number }[] {
   const out: { cell: Cell; delta: 1 | -1; steps: number }[] = [];
-  // Only ahead: the square the bow would reach after each step.
+  // Ahead: the square the bow would reach after each step. Astern: the square her stern would back onto.
   for (let k = 1; k <= c.reach(s.id); k++) { const [x, y] = bowCell(ahead(s, k)); out.push({ cell: { side: 'own', x, y }, delta: 1, steps: k }); }
+  if (c.reach(s.id, -1)) { const [x, y] = sternCell(ahead(s, -1)); out.push({ cell: { side: 'own', x, y }, delta: -1, steps: 1 }); }
   return out;
 }
 
 const WAYS: Way[] = ['left', 'right'];
-const whyNot = (s: Ship) => (c.held(s.id) ? 'the Kraken holds her' : s.chained ? 'she is pinned by chain shot' : s.hits.filter(Boolean).length >= 2 ? 'she is too badly damaged' : 'there is no sea room');
+/** Why this ship cannot make a manoeuvre costing `ap`, when nothing about the sea room is the reason. */
+const whyNot = (s: Ship, ap = 1) => (c.held(s.id) ? 'the Kraken holds her' : s.chained ? 'she is pinned by chain shot' : c.pub.ap < ap ? 'not enough action points' : 'there is no sea room');
+/** The manoeuvre being pointed at on the helm bar, previewed on the chart. */
+type Helm = 'ahead' | 'astern' | Way;
+let preview: Helm | null = null;
+/** A ship of mine is at the helm: her manoeuvres are offered. */
+const steering = () => !!session && (mode === 'sail' || mode === 'turn') && !!selected && !selected.sunk && myTurn();
+/** The square she turns about: the one her old and new places share. */
+function turnPivot(s: Ship, t: { x: number; y: number; dir: Dir; len: number }): [number, number] {
+  const now = shipCells(s), then = shipCells(t), shared = then.filter(([x, y]) => now.some(([a, b]) => a === x && b === y));
+  return shared.length === 1 ? shared[0] : pivotCell(s);
+}
+/** Everything the selected ship can be ordered to do, for the helm bar. */
+function helmOpts(s: Ship): HelmOpt[] {
+  const reach = c.reach(s.id), back = c.reach(s.id, -1);
+  const aheadWhy = c.held(s.id) || s.chained || c.pub.ap < 1 ? whyNot(s) : becalmed(s, c.windFor(s.id)) ?? 'there is no sea room ahead';
+  const backWhy = c.held(s.id) || s.chained || c.pub.ap < 1 ? whyNot(s) : flooded(s) > 0 ? 'she is taking water' : 'there is no sea room astern';
+  const turn = (w: Way, icon: string, label: string, key: string, tip: string): HelmOpt => {
+    const ap = c.turnCost(s.id, w);
+    return { id: w, icon, label, key, ap, ok: c.canTurn(s.id, w), why: `She cannot: ${whyNot(s, ap)}.`, tip };
+  };
+  return [
+    { id: 'ahead', icon: '▲', label: 'Ahead', key: 'W', ap: 1, ok: reach > 0, why: `She cannot: ${aheadWhy}.`, tip: reach > 1 ? `Sail ahead ${reach} squares.` : 'Sail ahead one square.' },
+    { id: 'astern', icon: '▼', label: 'Astern', key: 'X', ap: 1, ok: back > 0, why: `She cannot: ${backWhy}.`, tip: 'Back her sails: one square astern.' },
+    turn('left', '↺', 'Port', 'Q', 'A quarter turn to port.'),
+    turn('right', '↻', 'Starboard', 'E', 'A quarter turn to starboard.'),
+    turn('about', '⟲', 'About', 'C', 'Bring her about: her bow where her stern was.'),
+  ];
+}
+/** Carry out one of the helm bar's manoeuvres on the selected ship. */
+function steer(h: Helm) {
+  if (!selected || !myTurn()) return;
+  const s = selected;
+  if (h === 'ahead' || h === 'astern') {
+    const n = c.reach(s.id, h === 'ahead' ? 1 : -1);
+    if (!n || !c.sail(s.id, h === 'ahead' ? 1 : -1, h === 'ahead' ? n : 1)) hud.log(`The ${s.cls} cannot sail ${h} — ${h === 'ahead' ? becalmed(s, c.windFor(s.id)) ?? whyNot(s) : whyNot(s)}.`, 'bad');
+  } else turnSelected(h);
+  if (c.pub.ap === 0) selected = null;
+  preview = null;
+  refresh();
+}
+function undoMove() {
+  if (!c.undo()) return;
+  hud.log('You take back your last move.');
+  refresh();
+}
 /** Which way the current would carry the fleet: from the chart's centre towards the pointer. */
 const currentDir = (x: number, y: number) => { const dx = x - (N - 1) / 2, dy = y - (N - 1) / 2; return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : (dy >= 0 ? 1 : 3); };
 const STEP: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -524,22 +605,26 @@ function hoverWay(): Way | null {
   const s = selected, [px, py] = pivotCell(s), dx = hover.x - px, dy = hover.y - py, reach = Math.max(3, s.len);
   if (Math.max(Math.abs(dx), Math.abs(dy)) > reach) return null;
   for (const w of WAYS) {
-    const [bx, by] = bowCell(turned(s, w));
+    const [bx, by] = bowCell(turned(s, w, c.ships));
     if (dx * Math.sign(bx - px) + dy * Math.sign(by - py) > 0) return w;
   }
   return null;
 }
 /** Arrows for both turns, and a translucent ship for the one being pointed at. */
+/** The turn pointed at, on the chart or on the helm bar. */
+const hotWay = (): Way | null => (preview === 'left' || preview === 'right' || preview === 'about' ? preview : preview ? null : hoverWay());
 function turnGhosts(): Ghost[] {
-  if (!session || mode !== 'turn' || !selected || !myTurn()) return [];
-  const s = selected, hot = hoverWay(), from = bowCell(s);
-  return WAYS.map((w) => ({ kind: s.kind, ...turned(s, w), from, pivot: pivotCell(s), ship: hot === w, state: !c.canTurn(s.id, w) ? 'bad' as const : hot === w ? 'hot' as const : 'idle' as const }));
+  if (!steering()) return [];
+  const s = selected!, hot = hotWay(), from = bowCell(s);
+  // The quarter turns always show their arrows while she is at the helm in Turn; elsewhere only the one pointed at.
+  const ways: Way[] = mode === 'turn' ? [...WAYS] : hot && hot !== 'about' ? [hot] : [];
+  if (hot === 'about') ways.push('about');
+  return ways.map((w) => { const t = turned(s, w, c.ships); return { kind: s.kind, ...t, from, pivot: turnPivot(s, t), ship: hot === w, arrow: w !== 'about', state: !c.canTurn(s.id, w) ? 'bad' as const : hot === w ? 'hot' as const : 'idle' as const }; });
 }
 function turnSelected(way: Way) {
   if (!selected || !myTurn()) return;
-  const s = selected;
-  if (c.turn(s.id, way)) selected = null;
-  else hud.log(`The ${s.cls} cannot turn to ${way === 'left' ? 'port' : 'starboard'} — ${whyNot(s)}.`, 'bad');
+  const s = selected, ap = c.turnCost(s.id, way);
+  if (!c.turn(s.id, way)) hud.log(`The ${s.cls} cannot ${way === 'about' ? 'come about' : `turn to ${way === 'left' ? 'port' : 'starboard'}`} — ${whyNot(s, ap)}.`, 'bad');
   refresh();
 }
 
@@ -618,7 +703,9 @@ function refresh() {
   tutorial.update(c);
   const invalid = !!lifted && (!fits(c.ships, selected!, selected!.id) || !legalPlacement(c.ships));
   const convoy = c.role === 'classic' ? undefined : { side: c.role === 'admiral' ? 'own' as const : 'enemy' as const, zone: c.role === 'admiral' && c.pub.phase === 'placement' };
-  scene.sync({ pub: c.pub, me: c.me, ships: c.ships, selectedId: selected?.id ?? null, invalid, lifted: !!lifted, quiet, convoy, hide: flying, ghosts: turnGhosts() });
+  const danger: Record<number, 'drowned' | 'doomed'> = {};
+  for (const s of c.ships) { const d = shipDanger(c.pub, s); if (d) danger[s.id] = d; }
+  scene.sync({ pub: c.pub, me: c.me, ships: c.ships, selectedId: selected?.id ?? null, invalid, lifted: !!lifted, quiet, convoy, hide: flying, ghosts: turnGhosts(), danger });
   scene.setTurn(c.pub.phase !== 'battle' || c.myTurn);
   // Announce each new turn once, with a ribbon across the screen.
   const turnKey = c.pub.phase === 'battle' ? `${c.pub.round}:${c.pub.current}` : '';
@@ -631,6 +718,11 @@ function refresh() {
   for (const sd of c.foeSide.soundings ?? []) {
     if (c.pub.round - sd.round > 1) continue;
     for (let k = 0; k < N; k++) hl.push({ side: 'enemy', x: sd.axis === 'row' ? k : sd.i, y: sd.axis === 'row' ? sd.i : k, color: sd.count > 0 ? PAL.amber : INK, opacity: 0.16 });
+  }
+  // Ships the maelstrom has (red) or is about to have (amber) are marked under their hulls, whoever's turn it is.
+  if (c.pub.phase === 'battle') for (const s of c.ships) {
+    const d = shipDanger(c.pub, s);
+    if (d) for (const [x, y] of shipCells(s)) hl.push({ side: 'own', x, y, color: d === 'drowned' ? PAL.wax : PAL.amber, opacity: d === 'drowned' ? 0.6 : 0.4 });
   }
   // A lifted ship casts a pale shadow on the squares where she would be set down.
   if (lifted && selected) for (const [x, y] of shipCells(selected)) if (inBoard(x, y)) hl.push({ side: 'own', x, y, color: invalid ? PAL.wax : 0xfff4d6, opacity: invalid ? 0.5 : 0.6 });
@@ -654,24 +746,41 @@ function refresh() {
       if ((mode === 'sail' && !selected) || (mode === 'turn' && !selected) || mode === 'shipwright') {
         const at = shipAt(c.ships, x, y);
         if (at && !at.ship.sunk) {
-          const ok = mode === 'sail' ? c.reach(at.ship.id) > 0 : mode === 'turn' ? c.canTurn(at.ship.id, 'left') || c.canTurn(at.ship.id, 'right') : at.ship.hits.some(Boolean);
+          const ok = mode === 'shipwright' ? at.ship.hits.some(Boolean) : c.reach(at.ship.id) > 0 || c.reach(at.ship.id, -1) > 0 || (['left', 'right', 'about'] as Way[]).some((w) => c.canTurn(at.ship.id, w));
           for (const [a, b] of shipCells(at.ship)) hl.push({ side, x: a, y: b, color: ok ? PAL.amber : INK, opacity: 0.4 });
         }
       }
     }
   }
-  if (myTurn() && mode === 'sail' && selected) for (const t of sailTargets(selected)) hl.push({ ...t.cell, color: PAL.amber, opacity: 0.7 });
+  // At the helm: the squares she can sail to (ahead, and the one astern), stronger for the one pointed at.
+  if (steering()) for (const t of sailTargets(selected!)) {
+    const hot = preview === (t.delta === 1 ? 'ahead' : 'astern') || (hover?.side === 'own' && hover.x === t.cell.x && hover.y === t.cell.y);
+    hl.push({ ...t.cell, color: PAL.amber, opacity: hot ? 0.85 : t.delta === 1 ? 0.6 : 0.42 });
+  }
+  // Turning about: her new bow (where her stern lies now) marked.
+  if (steering() && hotWay() === 'about') { const [x, y] = sternCell(selected!); hl.push({ side: 'own', x, y, color: c.canTurn(selected!.id, 'about') ? PAL.amber : PAL.wax, opacity: 0.75 }); }
   // Caught in irons: the squares ahead of her bow show red, the way the wind will not let her go.
-  if (myTurn() && mode === 'sail' && selected && headwind(selected)) {
-    const [bx, by] = bowCell(selected), [hx, hy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][headingOf(selected)];
+  if (steering() && headwind(selected!)) {
+    const [bx, by] = bowCell(selected!), [hx, hy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][headingOf(selected!)];
     for (let k = 1; k <= 2; k++) if (inBoard(bx + hx * k, by + hy * k)) hl.push({ side: 'own', x: bx + hx * k, y: by + hy * k, color: PAL.wax, opacity: k === 1 ? 0.55 : 0.3 });
   }
-  if (myTurn() && mode === 'turn' && selected) for (const w of WAYS) {
-    // The line she would lie on, with the square the bow would take marked more strongly.
-    const ok = c.canTurn(selected.id, w), hot = hoverWay() === w, t = turned(selected, w), [bx, by] = bowCell(t);
+  if (steering()) for (const w of WAYS) {
+    // The line she would lie on, with the square the bow would take marked more strongly (in Sail, only the turn pointed at).
+    const ok = c.canTurn(selected!.id, w), hot = hotWay() === w, t = turned(selected!, w, c.ships), [bx, by] = bowCell(t);
+    if (mode !== 'turn' && !hot) continue;
     for (const [x, y] of shipCells(t)) if (inBoard(x, y)) hl.push({ side: 'own', x, y, color: ok ? PAL.amber : PAL.wax, opacity: x === bx && y === by ? (hot ? 0.75 : 0.42) : hot ? 0.3 : 0.12 });
   }
   scene.setHighlights(hl);
+  // The helm bar beside the selected ship, and the way to take back a move.
+  if (steering()) {
+    const [mx, my] = shipCells(selected!)[Math.floor(selected!.len / 2)], at = scene.screen({ side: 'own', x: mx, y: my });
+    hud.helmBar({ x: at.x, y: at.y, opts: helmOpts(selected!) }, { pick: (id) => steer(id as Helm), hover: (id) => { preview = id as Helm | null; refresh(); } });
+  } else { preview = null; hud.helmBar(null); }
+  hud.undoButton(c.pub.phase === 'battle' && c.canUndo(), undoMove);
+  // A standing warning while any of my ships is in drowned water, or on the ring about to go under.
+  const drowned = endangered('drowned'), doomed = endangered('doomed'), left = maelstromIn(c.pub);
+  hud.maelWarn(drowned.length ? L(`⚠ ${names(drowned)} ${drowned.length === 1 ? 'is' : 'are'} in the maelstrom: a section goes under as each of your turns ends.`, `⚠ ${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en el Maelstrom: pierde${drowned.length === 1 ? '' : 'n'} una sección al acabar cada turno tuyo.`)
+    : doomed.length && left !== null ? L(`⚠ The next ring goes under ${left === 1 ? 'next round' : `in ${left} rounds`}: ${names(doomed)} ${doomed.length === 1 ? 'lies' : 'lie'} on it.`, `⚠ El próximo anillo se hunde ${left === 1 ? 'la próxima ronda' : `en ${left} rondas`}: ${names(doomed)} ${doomed.length === 1 ? 'está' : 'están'} en él.`) : null, !!drowned.length);
 }
 
 /* ---------- placement ---------- */
@@ -735,25 +844,28 @@ function battleClick(cell: Cell) {
   }
   if (mode === 'shipwright') { if (!c.repair(x, y)) hud.log('Nothing to repair there.'); else setMode('fire'); return; }
   const at = shipAt(c.ships, x, y);
-  if (mode === 'turn') {
-    // First click picks the ship; then click one of the two previews.
-    const way = hoverWay();
-    if (selected && way) { turnSelected(way); return; }
-    selected = at && !at.ship.sunk && at.ship !== selected ? at.ship : null;
-    if (selected && WAYS.every((w) => !c.canTurn(selected!.id, w))) hud.log(`The ${selected.cls} cannot turn — ${whyNot(selected)}.`, 'bad');
-    refresh();
-    return;
-  }
   // Clicking one of your ships takes her helm: the order becomes Sail with her selected.
   if (mode === 'fire' && at && !at.ship.sunk) { mode = 'sail'; hud.setHint(HINTS.sail); }
-  if (mode !== 'sail') return;
+  if (mode !== 'sail' && mode !== 'turn') return;
+  // At the helm, Sail and Turn are one: a square ahead or astern sails her there, a side of her line turns her.
   if (selected) {
     const t = sailTargets(selected).find((q) => q.cell.x === x && q.cell.y === y);
-    if (t) { c.sail(selected.id, t.delta, t.steps); if (c.pub.ap === 0) selected = null; return; }
+    if (t) { steerTo(t.delta, t.steps); return; }
+    const way = hoverWay();
+    if (way && (mode === 'turn' || !at)) { turnSelected(way); if (c.pub.ap === 0) selected = null; refresh(); return; }
   }
-  selected = at && !at.ship.sunk ? at.ship : null;
+  selected = at && !at.ship.sunk && at.ship !== selected ? at.ship : null;
+  preview = null;
   if (selected?.chained) hud.log(`The ${selected.cls} is pinned by chain shot this turn.`);
-  else if (selected && !c.held(selected.id)) { const why = becalmed(selected, c.pub.wind); if (why) { hud.log(`The ${selected.cls} cannot make way — ${why}.`, 'bad'); if (headwind(selected)) scene.blow(); } }
+  else if (selected && c.held(selected.id)) hud.log(`The Kraken holds the ${selected.cls}: she cannot move.`, 'bad');
+  else if (selected && helmOpts(selected).every((o) => !o.ok)) hud.log(`The ${selected.cls} cannot move — ${whyNot(selected)}.`, 'bad');
+  else if (selected && mode === 'sail' && headwind(selected)) { hud.log(`The ${selected.cls} cannot make way — ${becalmed(selected, c.pub.wind)}.`, 'bad'); scene.blow(); }
+  refresh();
+}
+function steerTo(delta: 1 | -1, steps: number) {
+  if (!selected) return;
+  c.sail(selected.id, delta, steps);
+  if (c.pub.ap === 0) selected = null;
   refresh();
 }
 
@@ -835,11 +947,15 @@ addEventListener('keydown', (e) => {
   if (k === 'f' || k === '1') setMode('fire');
   if (k === 's' || k === '2') setMode('sail');
   if (k === 't' || k === '3') setMode('turn');
-  if (mode === 'turn' && selected && (k === 'q' || k === 'e')) turnSelected(k === 'q' ? 'left' : 'right');
+  if (steering() && !e.ctrlKey && !e.metaKey) {
+    const h = ({ q: 'left', e: 'right', c: 'about', w: 'ahead', x: 'astern' } as Record<string, Helm>)[k];
+    if (h) { steer(h); return; }
+  }
+  if ((e.ctrlKey || e.metaKey) && k === 'z' && c.canUndo()) { e.preventDefault(); undoMove(); return; }
   if (k === 'escape' && selected) { selected = null; refresh(); }
   if (k === 'a' || k === '4') setMode('broadside');
   if (k === 'r') { if (mode === 'double') dblDir = (dblDir + 1) % 4; else aimDir = aimDir === 'h' ? 'v' : 'h'; refresh(); }
-  if (k === ' ' && myTurn()) { e.preventDefault(); c.endTurn(); }
+  if (k === ' ' && myTurn()) { e.preventDefault(); void endMyTurn(); }
   if (k === 'l') hud.toggleLog();
   if (k >= '5' && k <= '9') hud.cardForKey(k)?.click();
 });

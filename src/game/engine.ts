@@ -5,7 +5,7 @@ import { Order, pickOrder } from './orders';
 import { ITEMS, Item, MAX_ITEMS, START_DOUBLOONS } from './powerups';
 import {
   headingOf, useBoard, AP_PER_TURN, CellResult, Dir, KRAKEN_SEALS, Kind, MAELSTROM_MAX_RING, MAELSTROM_ROUND, N, Revealed, Rnd, Role, Ship, XY, attackCells, countScan, inBoard, inKraken, inZone, legalPlacement, peekFits, safe, peekShips, randomFleet, zoneFits,
-  repairShip, rimCells, resolveAttack, driftFleet, sailReach, sailShip, shipAt, shipCells, turnShip, canTurnShip, Way,
+  repairShip, rimCells, resolveAttack, driftFleet, sailReach, sailShip, shipAt, shipCells, turnShip, canTurnShip, turnCost, Way,
 } from './rules';
 
 /** Blitz is the classic battle on a smaller chart with a smaller fleet and a short clock. */
@@ -34,7 +34,7 @@ export const TIDE = { from: 14, ap: 0 };
 export const CMD_USES: Record<Cmd, number> = { tidewarden: 2, stormcaller: 3, spymaster: 99, gunmaster: 3, deepspeaker: 99 };
 export type Placement = Pick<Ship, 'id' | 'x' | 'y' | 'dir' | 'rev'>;
 /** Private record of a captain's hidden moves, revealed after the battle for verification. */
-export type Act = { k: 'sail'; id: number; delta: 1 | -1; steps: number } | { k: 'turn'; id: number; way: Way } | { k: 'repair'; id: number; idx: number };
+export type Act = { k: 'sail'; id: number; delta: 1 | -1; steps: number } | { k: 'turn'; id: number; way: Way } | { k: 'repair'; id: number; idx: number } | { k: 'undo' };
 
 export type Body =
   | { t: 'ready'; hash: string; name: string; cmd?: Cmd }
@@ -47,7 +47,10 @@ export type Body =
   | { t: 'result'; results: CellResult[]; chained: boolean; lost: boolean; kraken?: true }
   | { t: 'kraken'; x: number; y: number }
   | { t: 'drowned'; results: CellResult[]; lost: boolean }
-  | { t: 'move'; kind: 'sail' | 'turn'; debris: XY[]; treasure?: XY; wake?: number; home?: true }
+  /** A hidden move. `ap`: what it cost when more than one (turning about a long ship, or a badly damaged one). */
+  | { t: 'move'; kind: 'sail' | 'turn'; debris: XY[]; treasure?: XY; wake?: number; home?: true; ap?: number }
+  /** The captain takes back their last move, which left nothing behind on the chart: its points come back. */
+  | { t: 'undo' }
   | { t: 'power' }
   | { t: 'powerResult'; col: number }
   | { t: 'scan'; x: number; y: number; src: 'cutter' | 'spyglass' }
@@ -147,6 +150,9 @@ export interface Pub {
   storm?: { row: number; until: number; rows?: number };
   /** Outer rings of the chart swallowed by the maelstrom. */
   ring: number;
+  /** The points the current captain's last move cost, while it may still be taken back (nothing else done since,
+   *  and it left nothing on the chart: no treasure, wreckage or wake). */
+  undo?: number;
   /** The last tide, for the log. */
   tide?: { dx: number; dy: number; round: number };
   /** How the battle ended. */
@@ -168,6 +174,17 @@ export const krakenSeals = (s: SidePub) => (s.cmd === 'deepspeaker' ? DEEP.seals
 export const price = (s: SidePub, it: Item) => ITEMS[it].price + (s.cmd === 'spymaster' && (it === 'spyglass' || it === 'longglass') ? 10 : 0);
 /** Items a commander forswears: no glasses for the Gunmaster, no currents for the Tidewarden. */
 export const mayBuy = (s: SidePub, it: Item) => !(s.cmd === 'gunmaster' && it === 'longglass') && !(s.cmd === 'tidewarden' && it === 'current') && !(s.cmd === 'stormcaller' && it === 'winds');
+/** How long before the next ring goes under the maelstrom's coming counts as a danger to ships lying on it. */
+export const MAEL_WARN = 2;
+/** What the maelstrom threatens a ship with: 'drowned', she lies in swallowed water and loses a section as each of
+ *  her captain's turns ends; 'doomed', she lies on the ring that goes under within MAEL_WARN rounds. */
+export function shipDanger(p: Pub, s: Ship): 'drowned' | 'doomed' | null {
+  if (s.sunk || p.mode === 'convoy' || p.phase !== 'battle') return null;
+  const cs = shipCells(s);
+  if (p.ring > 0 && cs.some(([x, y]) => !safe(p.ring, x, y))) return 'drowned';
+  const left = maelstromIn(p);
+  return left !== null && left <= MAEL_WARN && cs.some(([x, y]) => !safe(p.ring + 1, x, y)) ? 'doomed' : null;
+}
 /** Water the maelstrom has not yet swallowed: the only place worth a shot. */
 export const afloat = (p: Pub, x: number, y: number) => inBoard(x, y) && safe(p.ring, x, y);
 export const roleOf = (p: Pub, who: 0 | 1): Role => (p.admiral === null ? 'classic' : p.admiral === who ? 'admiral' : 'corsair');
@@ -336,6 +353,9 @@ export function reduce(p: Pub, m: Msg): boolean {
   }
 
   if (m.by !== p.current || p.pending) return false;
+  // Only the very last move may be taken back: anything else the captain does closes it.
+  const undo = p.undo;
+  p.undo = undefined;
   const spend = (ap: number, item?: Item) => {
     if (p.ap < ap || (item && !mine.items.includes(item))) return false;
     if (item) take(mine.items, item);
@@ -393,8 +413,14 @@ export function reduce(p: Pub, m: Msg): boolean {
       if (mine.cmd !== 'spymaster' || p.round - (mine.soundAt ?? -99) < SPY.every || p.round < SPY.from || !(m.i >= 0 && m.i < N) || !spend(SOUND_AP)) return false;
       mine.soundAt = p.round; p.pending = true;
       return true;
+    case 'undo':
+      if (!undo) return false;
+      p.ap += undo;
+      return true;
     case 'move': {
-      if (!spend(1)) return false;
+      const cost = Math.min(3, Math.max(1, Math.floor(Number(m.ap) || 1)));
+      if (!spend(cost)) return false;
+      if (!m.treasure && !m.debris?.length && m.wake === undefined && !m.home) p.undo = cost;
       for (const [x, y] of m.debris || []) {
         mine.debris = mine.debris.filter((d) => d.x !== x || d.y !== y);
         mine.debris.push({ x, y, round: p.round });
@@ -543,7 +569,22 @@ export class Client {
 
   /** How many messages this captain has sent: a click that sent one did something. */
   sent = 0;
-  private send(b: Body) { this.inFlight++; this.sent++; this.out({ ...b, by: this.me } as Msg); }
+  private send(b: Body) { this.inFlight++; this.sent++; if (b.t !== 'note') this.undoable = null; this.out({ ...b, by: this.me } as Msg); }
+  /** My fleet as it lay before my last move, while that move may still be taken back. */
+  private undoable: { ships: Ship[]; laden: number } | null = null;
+  /** Whether my last move can be taken back now. */
+  canUndo() { return !!this.undoable && this.can() && !!this.pub.undo; }
+  /** Take back my last move: the ship goes back where she was and its points return. */
+  undo(): boolean {
+    if (!this.canUndo()) return false;
+    const was = this.undoable!;
+    // Restore in place, so anything holding one of my ships still holds the same object.
+    for (const s of this.ships) { const b = was.ships.find((q) => q.id === s.id); if (b) Object.assign(s, b); }
+    this.laden = was.laden;
+    this.acts.push({ k: 'undo' });
+    this.send({ t: 'undo' });
+    return true;
+  }
 
   receive(m: Msg) {
     const ok = reduce(this.pub, m);
@@ -707,9 +748,10 @@ export class Client {
     return t ? [t.x, t.y] : undefined;
   }
   /** `from` is where the ship's middle lay before it moved. */
-  private moved(id: number, kind: 'sail' | 'turn', debris: XY[], from: XY) {
+  private moved(id: number, kind: 'sail' | 'turn', debris: XY[], from: XY, before: { ships: Ship[]; laden: number }, ap = 1) {
     const treasure = this.treasureUnder(id), s = this.ships.find((q) => q.id === id)!;
-    const extra: { treasure?: XY; wake?: number; home?: true } = {};
+    const extra: { treasure?: XY; wake?: number; home?: true; ap?: number } = {};
+    if (ap > 1) extra.ap = ap;
     if (treasure) extra.treasure = treasure;
     if (s.kind === 'merchant') {
       // Under full sail the laden merchantman cannot hide: every move after the first gives away her row.
@@ -717,6 +759,8 @@ export class Client {
       if (shipCells(s).some(([x]) => x === N - 1)) extra.home = true;
     }
     this.send({ t: 'move', kind, debris, ...extra });
+    // A move that left nothing on the chart may be taken back until anything else is done.
+    if (!treasure && !debris.length && extra.wake === undefined && !extra.home) this.undoable = before;
     if (treasure && this.order?.id === 'cutter' && s.kind === 'cutter') this.fulfil();
   }
   private middle(id: number): XY { const s = this.ships.find((q) => q.id === id); return s ? shipCells(s)[Math.floor(s.len / 2)] : [0, 0]; }
@@ -736,21 +780,24 @@ export class Client {
   reach(id: number, delta: 1 | -1 = 1) { return this.can(1) && !this.held(id) ? sailReach(this.ships, id, delta, this.windFor(id), this.fair) : 0; }
   sail(id: number, delta: 1 | -1, steps = this.reach(id, delta)): boolean {
     if (!this.can(1) || this.held(id)) return false;
-    const from = this.middle(id), debris = sailShip(this.ships, id, delta, steps, this.windFor(id), this.fair);
+    const before = this.keep(), from = this.middle(id), debris = sailShip(this.ships, id, delta, steps, this.windFor(id), this.fair);
     if (!debris) return false;
     this.acts.push({ k: 'sail', id, delta, steps });
-    this.moved(id, 'sail', debris, from);
+    this.moved(id, 'sail', debris, from, before);
     return true;
   }
 
-  canTurn(id: number, way: Way = 'right') { return this.can(1) && !this.held(id) && canTurnShip(this.ships, id, way); }
+  /** What turning this ship `way` costs (see turnCost). */
+  turnCost(id: number, way: Way) { const s = this.ships.find((q) => q.id === id); return s ? turnCost(s, way) : 1; }
+  canTurn(id: number, way: Way = 'right') { return this.can(this.turnCost(id, way)) && !this.held(id) && canTurnShip(this.ships, id, way); }
   turn(id: number, way: Way = 'right'): boolean {
-    const from = this.middle(id);
-    if (!this.can(1) || this.held(id) || !turnShip(this.ships, id, way)) return false;
+    const from = this.middle(id), ap = this.turnCost(id, way), before = this.keep();
+    if (!this.can(ap) || this.held(id) || !turnShip(this.ships, id, way)) return false;
     this.acts.push({ k: 'turn', id, way });
-    this.moved(id, 'turn', [], from);
+    this.moved(id, 'turn', [], from, before, ap);
     return true;
   }
+  private keep() { return { ships: JSON.parse(JSON.stringify(this.ships)) as Ship[], laden: this.laden }; }
 
   /** A blood pact needs a damaged ship that is not the merchantman nor the last afloat, once a battle. */
   canPact(id?: number): boolean {
