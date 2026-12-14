@@ -81,7 +81,7 @@ const SECTIONS: Section[] = [
     ] },
   { id: 'look', title: { en: 'Looking for the enemy', es: 'Buscar al enemigo' }, svg: glass,
     body: [
-      { en: 'The Cutter\'s glass (and the Spyglass from the quartermaster) count ship sections in a 5×5 patch. The Long Glass shows a 2×2 patch exactly. Treasure lifted by the enemy also gives a ship away.', es: 'El catalejo del cúter (y el catalejo del intendente) cuentan secciones de barco en una zona de 5×5. El anteojo muestra una zona de 2×2 con exactitud. Los tesoros que recoge el enemigo también delatan dónde hay un barco.' },
+      { en: 'The Cutter\'s glass (and the Spyglass from the quartermaster) count ship sections in a 5×5 patch. The Long Glass shows a 2×2 patch exactly.', es: 'El catalejo del cúter (y el catalejo del intendente) cuentan secciones de barco en una zona de 5×5. El anteojo muestra una zona de 2×2 con exactitud.' },
       { en: 'Spend doubloons with the quartermaster (Money): spyglasses, fire ships, fog banks, repairs, sea currents and more.', es: 'Gasta doblones con el intendente (Dinero): catalejos, brulotes, bancos de niebla, reparaciones, corrientes marinas y más.' },
     ] },
   { id: 'kraken', title: { en: 'Treasure, seals and the Kraken', es: 'Tesoros, sellos y el Kraken' }, img: 'treasure',
@@ -97,7 +97,7 @@ const SECTIONS: Section[] = [
   { id: 'cmd', title: { en: 'Commanders', es: 'Comandantes' },
     body: [
       { en: 'In Classic you may lead a commander, chosen as the battle is set up. Each brings one power and one drawback; both captains see each other\'s. Hover a commander for the details.', es: 'En la Clásica puedes llevar un comandante, que eliges al preparar la batalla. Cada uno trae un poder y una desventaja; los dos capitanes ven el del otro. Pasa el ratón por un comandante para ver los detalles.' },
-      { en: 'Tidewarden: moves the maelstrom. Stormcaller: squalls that drive the enemy fleet. Spymaster: soundings that count the ship squares on a row or column. Gunmaster: shots that fly on after a hit. Deepspeaker: a Kraken for two seals.', es: 'Guardamareas: mueve el Maelstrom. Llamatormentas: turbonadas que empujan la flota enemiga. Maestro Espía: sondeos que cuentan las casillas con barco de una fila o columna. Artillero: disparos que siguen tras un impacto. Voz del Abismo: el Kraken con dos sellos.' },
+      { en: 'Tidewarden: no power and no drawback, as if sailing with no commander. Stormcaller: squalls that drive the enemy fleet. Spymaster: soundings that count the ship squares on a row or column. Gunmaster: shots that fly on after a hit. Deepspeaker: a Kraken for two seals.', es: 'Guardamareas: sin poder ni desventaja, como navegar sin comandante. Llamatormentas: turbonadas que empujan la flota enemiga. Maestro Espía: sondeos que cuentan las casillas con barco de una fila o columna. Artillero: disparos que siguen tras un impacto. Voz del Abismo: el Kraken con dos sellos.' },
     ] },
 ];
 

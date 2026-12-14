@@ -360,8 +360,8 @@ async function drain() {
     if (m.t === 'drowned') for (const r of m.results) scene.drown({ side: mine ? 'own' : 'enemy', x: r.x, y: r.y }, r.r);
     if (m.t === 'powerResult') sfx.play('glass');
     if (m.t === 'scanResult') await scene.sweep({ side: mine ? 'own' : 'enemy', x: m.x, y: m.y });
-    if (m.t === 'move' && m.treasure) scene.coins({ side: mine ? 'own' : 'enemy', x: m.treasure[0], y: m.treasure[1] }, mine);
-    if (m.t === 'claim') scene.coins({ side: mine ? 'own' : 'enemy', x: m.x, y: m.y }, mine);
+    if (m.t === 'move' && m.treasure && mine) scene.coins({ side: 'own', x: m.treasure[0], y: m.treasure[1] }, true);
+    if (m.t === 'claim' && mine) scene.coins({ side: 'own', x: m.x, y: m.y }, true);
     if (m.t === 'move' && mine) sfx.play('creak');
     if (m.t === 'buy' && mine) sfx.play('coin');
     if (m.t === 'endTurn' && c.myTurn) sfx.play('bell');
@@ -434,7 +434,7 @@ function describe(m: Msg, mine: boolean) {
       hud.log(mine ? (m.kind === 'turn' ? 'You bring a ship about.' : 'You shift a ship.') : `${foe} shifts a ship, unseen.`);
       for (const [x, y] of m.debris) if (!mine) hud.log(`Wreckage drifts at ${cellName(x, y)}.`, 'good');
       if (m.wake !== undefined) hud.log(mine ? `Under full sail your merchantman is sighted in row ${m.wake + 1}.` : `A laden ship is sighted under full sail in row ${m.wake + 1}.`, mine ? 'bad' : 'good');
-      if (m.treasure) hud.log(mine ? 'Treasure hauled aboard — but your ship was sighted.' : `${foe} lifts a treasure at ${cellName(...m.treasure)} — a ship is there.`, 'good');
+      if (m.treasure && mine) hud.log('Treasure hauled aboard.', 'good');
       break;
     case 'pact': if (!mine) hud.log(`${foe} gives the ${m.ship.cls} to the deep in a blood pact, and two seals rise.`, 'bad'); break;
     case 'current': hud.log(mine ? `A current carries your fleet ${['east', 'south', 'west', 'north'][m.dir]}.` : `${foe} rides a sea current — their whole fleet drifts ${['east', 'south', 'west', 'north'][m.dir]}.`, mine ? '' : 'good'); break;
@@ -445,7 +445,7 @@ function describe(m: Msg, mine: boolean) {
     case 'scanResult': if (!mine) hud.log(m.count < 0 ? `Spyglass on ${cellName(m.x, m.y)}: nothing but fog.` : `Spyglass on ${cellName(m.x, m.y)}: ${m.count} hull section${m.count === 1 ? '' : 's'}.`, m.count > 0 ? 'good' : ''); break;
     case 'buy': hud.log(mine ? `You buy ${ITEMS[m.item].name}.` : `${foe} buys ${ITEMS[m.item].name}.`); break;
     case 'fog': hud.log(mine ? 'Fog rolls over your waters.' : `${foe} lays fog somewhere in their waters.`); break;
-    case 'claim': hud.log(mine ? `Treasure drifts to your ship at ${cellName(m.x, m.y)}: hauled aboard — but your ship was sighted.` : `${foe} lifts a treasure at ${cellName(m.x, m.y)} — a ship is there.`, 'good'); break;
+    case 'claim': if (mine) hud.log(`Treasure drifts to your ship at ${cellName(m.x, m.y)}: hauled aboard.`, 'good'); break;
     case 'repair': hud.log(mine ? 'Your shipwrights patch a section.' : 'Enemy shipwrights are at work.'); break;
     case 'bind': hud.log(mine ? `You bind the tide: the next ring comes ${m.delay ? 'two rounds later' : 'a round sooner'}.` : `${foe} binds the tide: the maelstrom's next ring comes ${m.delay ? 'two rounds later' : 'a round sooner'}.`, mine ? 'good' : 'bad'); break;
     case 'squall': scene.blow(); hud.log(mine ? `A squall drives the enemy fleet ${['east', 'south', 'west', 'north'][m.dir]}.` : `${foe} calls down a squall — your fleet is driven ${['east', 'south', 'west', 'north'][m.dir]}!`, mine ? 'good' : 'bad'); break;
@@ -874,7 +874,7 @@ canvas.addEventListener('pointermove', (e) => {
 /** A small note beside the pointer explaining the flotsam on a square. */
 const tip = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'tip', hidden: true }));
 canvas.addEventListener('pointermove', (e) => {
-  const t = session && hover && c.pub.phase !== 'over' ? c.pub.treasures.find((q) => (q.side === c.me) === (hover!.side === 'own') && q.x === hover!.x && q.y === hover!.y) : undefined;
+  const t = session && hover && c.pub.phase !== 'over' ? c.pub.treasures.find((q) => q.side === c.me && hover!.side === 'own' && q.x === hover!.x && q.y === hover!.y) : undefined;
   tip.hidden = !t;
   // Over one of your own ships (and no flotsam there): her name, state and speciality.
   const own = !t && session && hover?.side === 'own' && !lifted ? shipAt(c.ships, hover.x, hover.y) : null;
@@ -882,7 +882,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (!t) return;
   const mine = t.side === c.me, seal = t.kind === 'seal';
   tip.textContent = mine
-    ? (seal ? 'A covenant seal. Sail a ship onto it to take it — the enemy will see where you were.' : `Treasure worth ${t.value} doubloons. Sail a ship onto it to collect — the enemy will see where you were.`)
+    ? (seal ? 'A covenant seal. Sail a ship onto it to take it.' : `Treasure worth ${t.value} doubloons. Sail a ship onto it to collect.`)
     : (seal ? 'An enemy seal. You cannot take it, but one of their ships may come for it.' : 'Enemy treasure. You cannot take it, but one of their ships may come for it.');
   tip.style.left = Math.min(innerWidth - 260, e.clientX + 16) + 'px';
   tip.style.top = e.clientY + 18 + 'px';

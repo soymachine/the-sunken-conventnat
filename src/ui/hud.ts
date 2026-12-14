@@ -1,5 +1,5 @@
 // Oak-and-brass HUD drawn with DOM + SVG over the 3D canvas.
-import { CMDS, CMD_USES, Client, Cmd, TIDE, GALE_EVERY, SEASON, SPY, krakenSeals, maelstromIn, mayBuy, price, roleOf } from '../game/engine';
+import { CMDS, CMD_USES, Client, Cmd, GALE_EVERY, SEASON, SPY, krakenSeals, maelstromIn, mayBuy, price, roleOf } from '../game/engine';
 import { CMD_INFO } from './commanders';
 import { CVD_OFFERED, colourBlind } from './palette';
 import { CursorStyle, applyCursors } from './cursors';
@@ -79,7 +79,7 @@ const CMD_CARDS: Record<string, { name: string; ap: number; text: string }> = {
 };
 /** Per commander: the cards gained, and those lost (or, with a note, made dearer). */
 const CMD_DECK: Record<Cmd, { gain: string[]; lose: { id: string; note?: string }[] }> = {
-  tidewarden: { gain: ['bindLater', 'bindSooner'], lose: [{ id: 'current' }] },
+  tidewarden: { gain: [], lose: [] },
   stormcaller: { gain: ['squall', 'gale'], lose: [{ id: 'winds' }] },
   spymaster: { gain: ['sound'], lose: [{ id: 'spyglass', note: '+10' }, { id: 'longglass', note: '+10' }] },
   gunmaster: { gain: ['double'], lose: [{ id: 'longglass' }] },
@@ -613,7 +613,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
           <ul class="plus">${i ? `<li>${esc(i.power)}</li>${i.passive ? `<li>${esc(i.passive)}</li>` : ''}` : '<li>Nothing to learn: every card and item is open to you.</li>'}</ul>
           <p class="head minus">Weaknesses</p>
           <ul class="minus">${i ? `<li>${esc(i.drawback)}</li>` : '<li>No power of your own to turn the battle.</li>'}</ul>
-          ${k ? `<div class="deck">
+          ${k && (CMD_DECK[k].gain.length || CMD_DECK[k].lose.length) ? `<div class="deck">
             <div class="gain"><p class="head plus">Cards gained</p><div>${CMD_DECK[k].gain.map((id) => miniCard(id, false)).join('')}</div></div>
             <div class="lose"><p class="head minus">Cards lost</p><div>${CMD_DECK[k].lose.map((l) => miniCard(l.id, true, l.note)).join('')}</div></div>
           </div>` : ''}
@@ -914,12 +914,6 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       // The commander's own cards.
       const usesLeft = (k: keyof typeof CMD_USES) => CMD_USES[k] - (me.cmdUses ?? 0);
       const again = (at: number | undefined, every: number) => `Again in ${every - (p.round - (at ?? -99))} round${every - (p.round - (at ?? -99)) === 1 ? '' : 's'}.`;
-      if (me.cmd === 'tidewarden') {
-        const left = maelstromIn(p), why = left === null ? 'The maelstrom is spent.' : usesLeft('tidewarden') <= 0 ? 'You have bound the tide twice already.' : p.round < 14 ? 'The tide can be bound from round 14.' : '';
-        const n = `${usesLeft('tidewarden')} of ${CMD_USES.tidewarden} left.`;
-        tool('bindLater', 'Hold the Tide', TIDE.ap, c.canBind(), `The maelstrom's next ring comes two rounds later. ${n}`, why);
-        tool('bindSooner', 'Hasten the Tide', TIDE.ap, c.canBind(), `The maelstrom's next ring comes a round sooner. ${n}`, why);
-      }
       if (me.cmd === 'stormcaller') {
         tool('squall', 'Squall', 1, c.canSquall(), `Click the side of the enemy chart the wind should drive their fleet towards: every ship moves a square, and a ship that cannot is dashed and takes a hit. Their next glass on your waters sees only spray. ${usesLeft('stormcaller')} of ${CMD_USES.stormcaller} left.`, usesLeft('stormcaller') <= 0 ? 'All three squalls are spent.' : '');
         tool('gale', 'Call the Wind', 1, c.canGale(), 'Click the side of your chart the wind should blow towards this round.', p.round - (me.galeAt ?? -99) < GALE_EVERY ? again(me.galeAt, GALE_EVERY) : '');

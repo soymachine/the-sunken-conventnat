@@ -31,7 +31,8 @@ export const SPY = { every: 6, from: 4 };
 export const DEEP = { seals: 2, strikes: 2, linger: 2 };
 /** From which round the Tidewarden may bind the tide (an object, so balance runs can try other values). */
 export const TIDE = { from: 14, ap: 0 };
-export const CMD_USES: Record<Cmd, number> = { tidewarden: 2, stormcaller: 3, spymaster: 99, gunmaster: 3, deepspeaker: 99 };
+// The Tidewarden has no power (and no drawback): he plays as Classic with no commander.
+export const CMD_USES: Record<Cmd, number> = { tidewarden: 0, stormcaller: 3, spymaster: 99, gunmaster: 3, deepspeaker: 99 };
 export type Placement = Pick<Ship, 'id' | 'x' | 'y' | 'dir' | 'rev'>;
 /** Private record of a captain's hidden moves, revealed after the battle for verification. */
 export type Act = { k: 'sail'; id: number; delta: 1 | -1; steps: number } | { k: 'turn'; id: number; way: Way } | { k: 'repair'; id: number; idx: number } | { k: 'undo' }
@@ -177,7 +178,7 @@ export const krakenSeals = (s: SidePub) => (s.cmd === 'deepspeaker' ? DEEP.seals
 /** What the quartermaster charges this captain: the Spymaster pays more for glasses. */
 export const price = (s: SidePub, it: Item) => ITEMS[it].price + (s.cmd === 'spymaster' && (it === 'spyglass' || it === 'longglass') ? 10 : 0);
 /** Items a commander forswears: no glasses for the Gunmaster, no currents for the Tidewarden. */
-export const mayBuy = (s: SidePub, it: Item) => !(s.cmd === 'gunmaster' && it === 'longglass') && !(s.cmd === 'tidewarden' && it === 'current') && !(s.cmd === 'stormcaller' && it === 'winds');
+export const mayBuy = (s: SidePub, it: Item) => !(s.cmd === 'gunmaster' && it === 'longglass') && !(s.cmd === 'stormcaller' && it === 'winds');
 /** Water the maelstrom has not yet swallowed: the only place worth a shot. */
 export const afloat = (p: Pub, x: number, y: number) => inBoard(x, y) && safe(p.ring, x, y);
 export const roleOf = (p: Pub, who: 0 | 1): Role => (p.admiral === null ? 'classic' : p.admiral === who ? 'admiral' : 'corsair');
@@ -241,12 +242,11 @@ function strike(p: Pub) {
   k.left--;
 }
 
-/** A captain takes treasure `i` from under one of their ships: it pays out, and the square is seen. */
+/** A captain takes treasure `i` from under one of their ships: it pays out. The other captain learns nothing of it. */
 function takeTreasure(p: Pub, side: 0 | 1, i: number) {
   const t = p.treasures[i], mine = p.sides[side];
   if (t.kind === 'seal') mine.seals++; else mine.doubloons += t.value;
   p.treasures.splice(i, 1);
-  mine.spotted.push({ x: t.x, y: t.y, round: p.round });
 }
 
 /** The tide carries treasure and seals one cell, all the same way. */
