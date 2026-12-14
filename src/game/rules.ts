@@ -270,6 +270,13 @@ export function countScan(ships: Ship[], x: number, y: number): number {
   return n;
 }
 
+/** The Spymaster's sounding: how many sections of ships afloat lie on that row or column. */
+export function soundCount(ships: Ship[], axis: 'row' | 'col', i: number): number {
+  let n = 0;
+  for (const s of ships) if (!s.sunk) for (const [x, y] of shipCells(s)) if ((axis === 'row' ? y : x) === i) n++;
+  return n;
+}
+
 /** How many cells a ship may sail in one action in that direction (0 when blocked). */
 /** Unit steps for the four headings, clockwise on the chart: east, south, west, north. */
 const HEAD: XY[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -297,18 +304,13 @@ export function sailReach(ships: Ship[], id: number, delta: 1 | -1 = 1, wind?: n
   return n;
 }
 
-/** Sail a ship ahead (or astern). Returns the debris a damaged ship leaves behind, or null if illegal. */
+/** Sail a ship ahead (or astern). Returns the debris she leaves behind (none: a damaged ship no longer gives herself
+ *  away by her wreckage), or null if illegal. */
 export function sailShip(ships: Ship[], id: number, delta: 1 | -1, steps: number, wind?: number, fair = true): XY[] | null {
   if (steps < 1 || steps > sailReach(ships, id, delta, wind, fair)) return null;
   const s = ships.find((q) => q.id === id)!, [fx, fy] = HEAD[headingOf(s)].map((v) => v * delta);
-  const debris: XY[] = [];
-  for (let k = 0; k < steps; k++) {
-    const cs = shipCells(s);
-    // The square she leaves behind: under her stern going ahead, under her bow going astern.
-    if (damage(s) > 0) debris.push((s.rev ? delta === 1 : delta === -1) ? cs[cs.length - 1] : cs[0]);
-    s.x += fx; s.y += fy;
-  }
-  return debris;
+  s.x += fx * steps; s.y += fy * steps;
+  return [];
 }
 
 /**

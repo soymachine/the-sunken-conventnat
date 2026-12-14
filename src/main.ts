@@ -1,7 +1,7 @@
 // Controller: lobby → session → one Client driving the scene and the HUD.
 import './ui/fonts';
 import './ui/hud.css';
-import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, maelstromIn, roleOf, shipDanger } from './game/engine';
+import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, roleOf } from './game/engine';
 import { PHRASES, SEA_WATER, cleanName, isPhrase } from './game/phrases';
 import { recordMatch } from './net/account';
 import { ITEMS, Item } from './game/powerups';
@@ -279,7 +279,11 @@ async function start(s: Session, name: string) {
     if (m.t === 'note') return { ...m, text: isPhrase(m.text) ? m.text : SEA_WATER };
     return m;
   };
-  s.listen((m) => c.receive(screen(m)), (on) => { if (!on && foeOnline) foeGoneAt = performance.now(); foeOnline = on; refresh(); paintRematch(); });
+  s.listen((m) => {
+    // Any word from the other captain shows they are still there, whatever the presence flag says.
+    if (m.by !== c.me && !foeOnline) { foeOnline = true; paintRematch(); }
+    c.receive(screen(m));
+  }, (on) => { if (!on && foeOnline) foeGoneAt = performance.now(); foeOnline = on; refresh(); paintRematch(); });
   // The first battle against the machine is guided, once.
   if (s instanceof LocalSession && !Tutorial.seen()) tutorial.start(c); else if (tutorial.active) tutorial.stop(false);
   Object.assign(window, { __client: c, __screen: (cell: Cell) => scene.screen(cell), __bot: (s as LocalSession).bot });
@@ -357,6 +361,7 @@ async function drain() {
     if (m.t === 'powerResult') sfx.play('glass');
     if (m.t === 'scanResult') await scene.sweep({ side: mine ? 'own' : 'enemy', x: m.x, y: m.y });
     if (m.t === 'move' && m.treasure) scene.coins({ side: mine ? 'own' : 'enemy', x: m.treasure[0], y: m.treasure[1] }, mine);
+    if (m.t === 'claim') scene.coins({ side: mine ? 'own' : 'enemy', x: m.x, y: m.y }, mine);
     if (m.t === 'move' && mine) sfx.play('creak');
     if (m.t === 'buy' && mine) sfx.play('coin');
     if (m.t === 'endTurn' && c.myTurn) sfx.play('bell');
@@ -439,13 +444,14 @@ function describe(m: Msg, mine: boolean) {
     case 'scan': if (!mine) hud.log(`${foe} trains a spyglass on ${cellName(m.x, m.y)}.`, 'bad'); break;
     case 'scanResult': if (!mine) hud.log(m.count < 0 ? `Spyglass on ${cellName(m.x, m.y)}: nothing but fog.` : `Spyglass on ${cellName(m.x, m.y)}: ${m.count} hull section${m.count === 1 ? '' : 's'}.`, m.count > 0 ? 'good' : ''); break;
     case 'buy': hud.log(mine ? `You buy ${ITEMS[m.item].name}.` : `${foe} buys ${ITEMS[m.item].name}.`); break;
-    case 'fog': hud.log(mine ? 'Fog rolls over your waters.' : `Fog rolls over enemy waters near ${cellName(m.x, m.y)}.`); break;
+    case 'fog': hud.log(mine ? 'Fog rolls over your waters.' : `${foe} lays fog somewhere in their waters.`); break;
+    case 'claim': hud.log(mine ? `Treasure drifts to your ship at ${cellName(m.x, m.y)}: hauled aboard — but your ship was sighted.` : `${foe} lifts a treasure at ${cellName(m.x, m.y)} — a ship is there.`, 'good'); break;
     case 'repair': hud.log(mine ? 'Your shipwrights patch a section.' : 'Enemy shipwrights are at work.'); break;
     case 'bind': hud.log(mine ? `You bind the tide: the next ring comes ${m.delay ? 'two rounds later' : 'a round sooner'}.` : `${foe} binds the tide: the maelstrom's next ring comes ${m.delay ? 'two rounds later' : 'a round sooner'}.`, mine ? 'good' : 'bad'); break;
     case 'squall': scene.blow(); hud.log(mine ? `A squall drives the enemy fleet ${['east', 'south', 'west', 'north'][m.dir]}.` : `${foe} calls down a squall — your fleet is driven ${['east', 'south', 'west', 'north'][m.dir]}!`, mine ? 'good' : 'bad'); break;
     case 'gale': scene.blow(); hud.log(mine ? `You call the wind: it blows ${['east', 'south', 'west', 'north'][m.wind]} this round.` : `${foe} calls the wind: it blows ${['east', 'south', 'west', 'north'][m.wind]} this round.`); break;
     case 'sound': if (!mine) hud.log(`${foe} takes soundings along ${m.axis === 'row' ? `row ${m.i + 1}` : `column ${cellName(m.i, 0)[0]}`}.`, 'bad'); break;
-    case 'soundResult': if (!mine) hud.log(`Soundings along ${m.axis === 'row' ? `row ${m.i + 1}` : `column ${cellName(m.i, 0)[0]}`}: ${m.count > 0 ? 'there are ships on that line!' : 'no ship lies on that line.'}`, m.count > 0 ? 'good' : ''); break;
+    case 'soundResult': if (!mine) hud.log(`Soundings along ${m.axis === 'row' ? `row ${m.i + 1}` : `column ${cellName(m.i, 0)[0]}`}: ${m.count > 0 ? `${m.count} square${m.count === 1 ? '' : 's'} with ships on that line!` : 'no ship lies on that line.'}`, m.count > 0 ? 'good' : ''); break;
     case 'winds': hud.log(mine ? 'The trade winds fill your sails: one more point.' : `${foe} catches the trade winds.`); break;
     case 'power':
       if (roleOf(c.pub, m.by) === 'admiral') hud.log(mine ? 'Close Escort: your frigates close around the merchantman.' : 'The Admiral orders a close escort: the next hit on the merchantman will be turned aside.', mine ? 'good' : 'bad');
@@ -470,7 +476,7 @@ function describe(m: Msg, mine: boolean) {
 }
 
 /** Announce storms, tides and the maelstrom once each as they arrive. */
-const seen = { storm: 0, tide: 0, ring: 0, seals: -1, warned: 0, mael: '' };
+const seen = { storm: 0, tide: 0, ring: 0, seals: -1, warned: 0 };
 function weather() {
   const p = c.pub;
   // The storm front is shown under the round in the status line, not as a passing notice.
@@ -488,16 +494,7 @@ function weather() {
   // Warn two rounds ahead that the sea will start to close in.
   if (p.mode !== 'convoy' && p.phase === 'battle' && p.round === MAELSTROM_ROUND - 2 && seen.warned !== p.round) { seen.warned = p.round; hud.log(`The sea darkens at the edges: from round ${MAELSTROM_ROUND} the maelstrom swallows the outer ring every other round. Bring your ships in!`, 'bad'); }
   if (p.ring !== seen.ring) { seen.ring = p.ring; if (p.ring) hud.log('The maelstrom swallows another ring of the chart!', 'bad'); }
-  // Once a turn, say plainly which of my ships the maelstrom has, or is about to have, with a low rumble.
-  const key = `${p.round}:${p.current}`, drowned = endangered('drowned'), doomed = endangered('doomed'), left = maelstromIn(p);
-  if (p.phase === 'battle' && key !== seen.mael && (drowned.length || doomed.length)) {
-    seen.mael = key;
-    if (drowned.length) hud.log(L(`${names(drowned)} ${drowned.length === 1 ? 'lies' : 'lie'} in the maelstrom: the current will drive ${drowned.length === 1 ? 'her' : 'them'} in when your turn ends.`, `${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en el Maelstrom: la corriente ${drowned.length === 1 ? 'lo' : 'los'} arrastrará hacia dentro al acabar tu turno.`), '');
-    if (doomed.length && left !== null) hud.log(L(`The maelstrom swallows the next ring ${left === 1 ? 'next round' : `in ${left} rounds`}: its current will drive ${names(doomed).replace(/^Your/, 'your')} in.`, `El Maelstrom se traga el siguiente anillo ${left === 1 ? 'la próxima ronda' : `en ${left} rondas`}: su corriente arrastrará hacia dentro ${toObj(doomed)}.`), '');
-  }
 }
-/** My ships the maelstrom threatens in that way. */
-const endangered = (d: 'drowned' | 'doomed') => (session && c.pub.phase === 'battle' ? c.ships.filter((s) => shipDanger(c.pub, s) === d) : []);
 const L = (en: string, es: string) => (getLang() === 'es' ? es : en);
 const SHIP_ES: Record<string, string> = { 'Ship of the Line': 'el Navío de línea', Frigate: 'la Fragata', Ironclad: 'el Acorazado', Schooner: 'la Goleta', Cutter: 'el Cúter', Merchantman: 'el Mercante' };
 /** "Your Frigate and your Cutter", or the same in Spanish. */
@@ -695,9 +692,7 @@ function refresh() {
   tutorial.update(c);
   const invalid = !!lifted && (!fits(c.ships, selected!, selected!.id) || !legalPlacement(c.ships));
   const convoy = c.role === 'classic' ? undefined : { side: c.role === 'admiral' ? 'own' as const : 'enemy' as const, zone: c.role === 'admiral' && c.pub.phase === 'placement' };
-  const danger: Record<number, 'drowned' | 'doomed'> = {};
-  for (const s of c.ships) { const d = shipDanger(c.pub, s); if (d) danger[s.id] = d; }
-  scene.sync({ pub: c.pub, me: c.me, ships: c.ships, selectedId: selected?.id ?? null, invalid, lifted: !!lifted, quiet, convoy, hide: flying, ghosts: turnGhosts(), danger });
+  scene.sync({ pub: c.pub, me: c.me, ships: c.ships, selectedId: selected?.id ?? null, invalid, lifted: !!lifted, quiet, convoy, hide: flying, ghosts: turnGhosts(), fogs: c.fogs });
   scene.setTurn(c.pub.phase !== 'battle' || c.myTurn);
   // Announce each new turn once, with a ribbon across the screen.
   const turnKey = c.pub.phase === 'battle' ? `${c.pub.round}:${c.pub.current}` : '';
@@ -710,11 +705,6 @@ function refresh() {
   for (const sd of c.foeSide.soundings ?? []) {
     if (c.pub.round - sd.round > 1) continue;
     for (let k = 0; k < N; k++) hl.push({ side: 'enemy', x: sd.axis === 'row' ? k : sd.i, y: sd.axis === 'row' ? sd.i : k, color: sd.count > 0 ? PAL.amber : INK, opacity: 0.16 });
-  }
-  // Ships the maelstrom has (red) or is about to have (amber) are marked under their hulls, whoever's turn it is.
-  if (c.pub.phase === 'battle') for (const s of c.ships) {
-    const d = shipDanger(c.pub, s);
-    if (d) for (const [x, y] of shipCells(s)) hl.push({ side: 'own', x, y, color: PAL.amber, opacity: d === 'drowned' ? 0.55 : 0.4 });
   }
   // A lifted ship casts a pale shadow on the squares where she would be set down.
   if (lifted && selected) for (const [x, y] of shipCells(selected)) if (inBoard(x, y)) hl.push({ side: 'own', x, y, color: invalid ? PAL.wax : 0xfff4d6, opacity: invalid ? 0.5 : 0.6 });
@@ -769,10 +759,6 @@ function refresh() {
     hud.helmBar({ x: at.x, y: at.y, opts: helmOpts(selected!) }, { pick: (id) => steer(id as Helm), hover: (id) => { preview = id as Helm | null; refresh(); } });
   } else { preview = null; hud.helmBar(null); }
   hud.undoButton(c.pub.phase === 'battle' && c.canUndo(), undoMove);
-  // A standing warning while any of my ships is in drowned water, or on the ring about to go under.
-  const drowned = endangered('drowned'), doomed = endangered('doomed'), left = maelstromIn(c.pub);
-  hud.maelWarn(drowned.length ? L(`⚠ ${names(drowned)} ${drowned.length === 1 ? 'is' : 'are'} in the maelstrom: the current will drive ${drowned.length === 1 ? 'her' : 'them'} in when your turn ends.`, `⚠ ${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en el Maelstrom: la corriente ${drowned.length === 1 ? 'lo' : 'los'} arrastrará hacia dentro al acabar tu turno.`)
-    : doomed.length && left !== null ? L(`⚠ The next ring goes under ${left === 1 ? 'next round' : `in ${left} rounds`}: ${names(doomed)} ${doomed.length === 1 ? 'lies' : 'lie'} on it and will be driven in.`, `⚠ El próximo anillo se hunde ${left === 1 ? 'la próxima ronda' : `en ${left} rondas`}: ${names(doomed)} ${doomed.length === 1 ? 'está' : 'están'} en él y ${doomed.length === 1 ? 'será arrastrado' : 'serán arrastrados'} hacia dentro.`) : null, false);
 }
 
 /* ---------- placement ---------- */

@@ -1,7 +1,7 @@
 // After the battle each captain reveals their placement and hidden moves.
 // Replaying them against the public log shows whether every answer was honest.
 import { Act, Mode, Msg, Placement, commitHash, dropSquare, newPub, reduce } from './engine';
-import { CellResult, FLEETS, N, Revealed, driftFleet, headingOf, safe, Role, Ship, XY, countScan, inZone, peekShips, fits, inKraken, legalPlacement, repairShip, resolveAttack, maelstromPush, sailShip, shipCells, turnShip, turnCost } from './rules';
+import { CellResult, FLEETS, N, Revealed, driftFleet, headingOf, safe, Role, Ship, XY, countScan, soundCount, inZone, peekShips, fits, inKraken, legalPlacement, repairShip, resolveAttack, maelstromPush, sailShip, shipCells, turnShip, turnCost } from './rules';
 
 // Compare by value: a database may hand objects back with their keys in another order.
 const sig = (rs: CellResult[]) => rs.map((r) => [r.x, r.y, r.r, r.ship ? [r.ship.kind, r.ship.x, r.ship.y, r.ship.dir] : 0, r.cargo ? 1 : 0].join()).join('|');
@@ -31,6 +31,9 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
   const acts: Act[] = [...(reveal.acts || [])];
   const p = newPub(seed, mode);
   let expect: string | null = null, laden = 0, shield = false;
+  // This captain's fog banks, from their disclosed acts; and the treasure squares one of their ships has lain on.
+  const fogs: { x: number; y: number; until: number }[] = [];
+  let claimable = new Set<string>();
   // The fleet before the last move, while that move could still be taken back.
   let before: { ships: Ship[]; laden: number } | null = null;
   for (const m of log) {
@@ -43,9 +46,20 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
       continue;
     }
     if (m.by === who && m.t !== 'note') before = null;
+    // A fog bank: where it lies was kept back until now.
+    if (m.by === who && m.t === 'fog') {
+      const a = acts.shift();
+      if (!a || a.k !== 'fog' || a.x < 0 || a.y < 0 || a.x >= N || a.y >= N) return 'a fog bank was not disclosed';
+      fogs.push({ x: a.x, y: a.y, until: p.round + 2 });
+    }
+    // Treasure taken where it lay: only from under one of this captain's own ships.
+    if (m.by === who && m.t === 'claim') {
+      if (!claimable.has(`${m.x},${m.y}`)) return 'a treasure was claimed from afar';
+      claimable.delete(`${m.x},${m.y}`);
+    }
     if (m.by === who && (m.t === 'move' || m.t === 'repair')) {
       const a = acts.shift();
-      if (!a || a.k === 'undo') return 'a hidden move was not disclosed';
+      if (!a || a.k === 'undo' || a.k === 'fog') return 'a hidden move was not disclosed';
       if (m.t === 'repair') { if (a.k !== 'repair' || !repairShip(ships, a.id, a.idx)) return 'an impossible repair'; }
       else {
         before = { ships: JSON.parse(JSON.stringify(ships)), laden };
@@ -92,15 +106,15 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
       const hit = first.results.some((c) => c.r === 'hit' || c.r === 'sunk' || c.r === 'flood');
       expect = sig([...first.results, ...(hit && m.cells[1] ? resolveAttack(ships, m.cells.slice(1, 2), false).results : [])]);
     } else if (m.by !== who && m.t === 'attack') { const r = resolveAttack(ships, m.cells, m.src === 'chain', shield); if (r.shielded) shield = false; expect = sig(r.results); }
-    if (m.by !== who && m.t === 'sound') expect = 'sound:' + (ships.some((s) => !s.sunk && shipCells(s).some(([x, y]) => (m.axis === 'row' ? y : x) === m.i)) ? 1 : 0);
+    if (m.by !== who && m.t === 'sound') expect = 'sound:' + soundCount(ships, m.axis, m.i);
     if (m.by === who && m.t === 'soundResult' && expect !== null) { if ('sound:' + m.count !== expect) return 'a sounding was answered falsely'; expect = null; }
-    if (m.by !== who && m.t === 'scan') expect = 'scan:' + countScan(ships, m.x, m.y);
+    const fogged = (sq: XY[]) => fogs.some((f) => f.until >= p.round && sq.some(([a, b]) => inZone(f.x, f.y, a, b))) || !!p.sides[who].veil;
+    if (m.by !== who && m.t === 'scan') expect = 'scan:' + (fogged([[m.x, m.y]]) ? -1 : countScan(ships, m.x, m.y));
     if (m.by !== who && m.t === 'peek') expect = 'peek:' + peekSig(peekShips(ships, m.x, m.y));
     if (m.by === who && m.t === 'peekResult' && expect !== null) {
       // Fog may hide the patch only if a fog bank really covered it.
       const sq: XY[] = [[m.x, m.y], [m.x + 1, m.y], [m.x, m.y + 1], [m.x + 1, m.y + 1]];
-      const fogged = p.sides[who].fogs.some((f) => sq.some(([a, b]) => inZone(f.x, f.y, a, b))) || !!p.sides[who].veil;
-      if (m.fog ? !fogged : 'peek:' + peekSig(m.ships || []) !== expect) return 'the Long Glass was shown a false picture';
+      if (!!m.fog !== fogged(sq) || (!m.fog && 'peek:' + peekSig(m.ships || []) !== expect)) return 'the Long Glass was shown a false picture';
       expect = null;
     }
     if (m.by === who && m.t === 'result' && expect !== null) {
@@ -108,7 +122,7 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
       expect = null;
     }
     if (m.by === who && m.t === 'scanResult' && expect !== null) {
-      if (m.count >= 0 && 'scan:' + m.count !== expect) return 'a spyglass was answered falsely';
+      if ('scan:' + m.count !== expect) return m.count < 0 ? 'a spyglass was met with fog that was not there' : 'a spyglass was answered falsely';
       expect = null;
     }
     // The maelstrom takes no toll any more: it only drives ships in. A report of one is false.
@@ -134,6 +148,10 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
       for (const s of ships) if (!s.sunk && !held(s) && before.get(s.id) === `${s.x},${s.y}`) crashed.push(shipCells(s).reduce((a, c) => (c[0] * fx + c[1] * fy > a[0] * fx + a[1] * fy ? c : a)));
       expect = sig(resolveAttack(ships, crashed, false).results);
     }
+    // Treasure of theirs that lies under one of their ships may be claimed, as long as it stays there.
+    const lying = new Set(p.treasures.filter((t) => t.side === who).map((t) => `${t.x},${t.y}`));
+    claimable = new Set([...claimable].filter((k) => lying.has(k)));
+    for (const s of ships) if (!s.sunk) for (const [x, y] of shipCells(s)) if (lying.has(`${x},${y}`)) claimable.add(`${x},${y}`);
   }
   return null;
 }

@@ -1,7 +1,7 @@
 // three.js view of the two sea charts. Ships are persistent objects that glide,
 // ride the swell and sink; everything else is rebuilt from the public state.
 import * as THREE from 'three';
-import { MAEL_WARN, Pub, SidePub, maelstromIn } from '../game/engine';
+import { Pub, SidePub, maelstromIn } from '../game/engine';
 import { PAL } from '../ui/palette';
 import { Kind, N, START_COLS, Ship, ShotOutcome, ZONE, headingOf, inBoard, shipCells } from '../game/rules';
 import { Fx } from './fx';
@@ -16,7 +16,9 @@ import { ShipModel, buildShip, loadPropModels, loadShipModels, propModel, setShi
 export type Side = 'own' | 'enemy';
 export interface Cell { side: Side; x: number; y: number }
 export interface Highlight extends Cell { color: number; opacity?: number }
-export interface View { pub: Pub; me: 0 | 1; ships: Ship[]; selectedId?: number | null; invalid?: boolean; lifted?: boolean;
+export interface View { pub: Pub; me: 0 | 1; ships: Ship[];
+  /** My own fog banks: only I know where they lie. */
+  fogs?: { x: number; y: number }[]; selectedId?: number | null; invalid?: boolean; lifted?: boolean;
   /** Convoy only: whose chart carries the route, and whether to mark the merchantman's starting waters. */
   convoy?: { side: Side; zone: boolean };
   /** Rebuilding after a reload: show the present state without replaying how it came about. */
@@ -1012,7 +1014,7 @@ export class SeaScene {
     return m;
   }
 
-  private drawSide(p: SidePub, side: Side, round: number) {
+  private drawSide(p: SidePub, side: Side, round: number, fogs: { x: number; y: number }[] = []) {
     const boxes: { x0: number; y0: number; x1: number; y1: number; color: number; opacity: number }[] = [];
     for (const s of p.shots) {
       if (this.hidden.has(`${side}:${s.x},${s.y}`)) continue;
@@ -1058,7 +1060,7 @@ export class SeaScene {
       }
     }
     this.seas[side].setBoxes(boxes);
-    p.fogs.forEach((f, fi) => {
+    fogs.forEach((f, fi) => {
       const at = cellCenter({ side, x: f.x, y: f.y });
       for (let i = 0; i < 14; i++) {
         const a = (i * 2.4 + fi) % 6.28, r = (ZONE + 0.3) * Math.sqrt(((i * 7 + 3) % 14) / 14);
@@ -1151,7 +1153,7 @@ export class SeaScene {
 
     for (const c of this.marks.children) { const i = this.flames.indexOf(c); if (i >= 0) this.flames.splice(i, 1); }
     this.marks.clear(); this.puffs = []; this.glints = []; this.embers0 = [];
-    this.drawSide(v.pub.sides[v.me], 'own', v.pub.round);
+    this.drawSide(v.pub.sides[v.me], 'own', v.pub.round, v.fogs);
     this.drawSide(v.pub.sides[foe], 'enemy', v.pub.round);
     // The Kraken, the storm and the maelstrom.
     const k = v.pub.kraken, kSide: Side | null = k ? (k.side === v.me ? 'own' : 'enemy') : null;
@@ -1168,9 +1170,8 @@ export class SeaScene {
     this.ambience(v.pub.phase !== 'over');
     for (const side of ['own', 'enemy'] as Side[]) {
       this.seas[side].setStorm(st ? st.row : null, st?.rows ?? 3);
-      // The next ring to go under is marked from MAEL_WARN rounds out, so there is time to bring ships in.
       const left = maelstromIn(v.pub);
-      this.seas[side].setRing(v.pub.ring, left !== null && left <= MAEL_WARN ? v.pub.ring + 1 : 0);
+      this.seas[side].setRing(v.pub.ring, left === 1 ? v.pub.ring + 1 : 0);
       // Low cloud over the front, sized to it: a single row gets a thin band. Seen from above at a slant, a cloud
       // shows over squares further off than the ones under it, so each is set nearer by its height.
       if (st) for (let i = 0; i < 9; i++) {
