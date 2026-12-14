@@ -888,7 +888,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       const pips = s.hits.map((h, i) => `<i class="${s.floods?.[i] ? 'flood' : h ? 'hit' : ''}"></i>`).join('');
       const hurt = s.hits.filter(Boolean).length, holed = (s.floods || []).filter(Boolean).length;
       const danger = shipDanger(p, s);
-      const state = s.sunk ? 'Sunk' : danger === 'drowned' ? 'In the maelstrom: sail her clear!' : danger === 'doomed' ? 'On the next ring to go under' : s.chained ? 'Pinned by chain shot' : holed ? `${hurt} hit · ${holed} holed` : hurt ? `${hurt} of ${s.len} sections hit` : 'Undamaged';
+      const state = s.sunk ? 'Sunk' : danger === 'drowned' ? 'In the maelstrom: the current will drive her in' : danger === 'doomed' ? 'On the next ring to go under' : s.chained ? 'Pinned by chain shot' : holed ? `${hurt} hit · ${holed} holed` : hurt ? `${hurt} of ${s.len} sections hit` : 'Undamaged';
       const trait = TRAIT_HELP[f.trait] ?? f.trait;
       return `<li class="${s.sunk ? 'sunk' : ''}${s.chained ? ' pinned' : ''}${danger ? ' ' + danger : ''}" data-cls="${esc(s.cls)}" data-state="${esc(state)}" data-trait="${esc(f.trait + ': ' + trait)}"><span class="pips">${pips}</span></li>`;
     }).join('');
@@ -1008,7 +1008,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       g.querySelectorAll('.notch').forEach((n, k) => n.classList.toggle('lit', k < p.ring));
       g.style.setProperty('--spin', `${left === null ? 0 : Math.max(1.2, Math.min(14, left * 0.9))}s`);
       this.maelHelp = left === null ? 'The maelstrom is spent: five rings have gone under and the middle 6×6 of each chart remains.'
-        : `From round 20 the maelstrom swallows the outer ring of both charts every other round, until the middle 6×6 remains. A ship in swallowed water loses a section each time her captain's turn ends. ${p.ring} of 5 rings drowned. ${left === 1 ? 'The next ring goes under at the start of the next round — the marked squares.' : `The next ring goes under in ${left} rounds.`}`;
+        : `From round 20 the maelstrom swallows the outer ring of both charts every other round, until the middle 6×6 remains. Its current drives any ship in swallowed water in to the nearest open water as her captain's turn ends, unharmed. ${p.ring} of 5 rings drowned. ${left === 1 ? 'The next ring goes under at the start of the next round — the marked squares.' : `The next ring goes under in ${left} rounds.`}`;
     }
     obj.hidden = !parts.length || p.phase === 'over';
     obj.innerHTML = parts.join('');

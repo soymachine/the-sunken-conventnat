@@ -787,7 +787,7 @@ export class SeaScene {
         o.tilt.rotation.z = bob * (0.015 * Math.sin(t * 0.9 + o.phase * 2.3) + Math.atan2(fore, half * 2)) - Math.min(0.06, speed * 0.02);
         if (o.danger) {
           const pulse = 0.5 + 0.5 * Math.sin(t * (o.danger === 'drowned' ? 6 : 3.5));
-          for (const m of o.model.mats) { m.uniforms.uTint.value.setHex(o.danger === 'drowned' ? C.wax : C.amber); m.uniforms.uTintAmt.value = (o.danger === 'drowned' ? 0.3 : 0.15) + 0.35 * pulse; }
+          for (const m of o.model.mats) { m.uniforms.uTint.value.setHex(C.amber); m.uniforms.uTintAmt.value = (o.danger === 'drowned' ? 0.3 : 0.15) + 0.35 * pulse; }
         }
         // The wake builds quickly under way and lingers a moment after she stops, as real wakes do.
         const want = Math.min(1, speed / 1.2), was = o.way ?? 0;

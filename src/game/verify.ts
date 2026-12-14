@@ -1,7 +1,7 @@
 // After the battle each captain reveals their placement and hidden moves.
 // Replaying them against the public log shows whether every answer was honest.
 import { Act, Mode, Msg, Placement, commitHash, dropSquare, newPub, reduce } from './engine';
-import { CellResult, FLEETS, N, Revealed, driftFleet, headingOf, safe, Role, Ship, XY, countScan, inZone, peekShips, fits, inKraken, legalPlacement, repairShip, resolveAttack, rimCells, sailShip, shipCells, turnShip, turnCost } from './rules';
+import { CellResult, FLEETS, N, Revealed, driftFleet, headingOf, safe, Role, Ship, XY, countScan, inZone, peekShips, fits, inKraken, legalPlacement, repairShip, resolveAttack, maelstromPush, sailShip, shipCells, turnShip, turnCost } from './rules';
 
 // Compare by value: a database may hand objects back with their keys in another order.
 const sig = (rs: CellResult[]) => rs.map((r) => [r.x, r.y, r.r, r.ship ? [r.ship.kind, r.ship.x, r.ship.y, r.ship.dir] : 0, r.cargo ? 1 : 0].join()).join('|');
@@ -30,7 +30,7 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
   if (!legalPlacement(ships)) return 'the merchantman did not start at the Colony';
   const acts: Act[] = [...(reveal.acts || [])];
   const p = newPub(seed, mode);
-  let expect: string | null = null, drown: string | null = null, laden = 0, shield = false;
+  let expect: string | null = null, laden = 0, shield = false;
   // The fleet before the last move, while that move could still be taken back.
   let before: { ships: Ship[]; laden: number } | null = null;
   for (const m of log) {
@@ -111,13 +111,14 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
       if (m.count >= 0 && 'scan:' + m.count !== expect) return 'a spyglass was answered falsely';
       expect = null;
     }
-    if (m.by === who && m.t === 'drowned') {
-      if (drown === null || sig(m.results || []) !== drown) return 'the maelstrom\'s toll was reported falsely';
-      drown = null;
-    }
+    // The maelstrom takes no toll any more: it only drives ships in. A report of one is false.
+    if (m.by === who && m.t === 'drowned' && (m.results || []).length) return 'the maelstrom\'s toll was reported falsely';
     // Follow the public state to know where the Kraken strikes and when the maelstrom grows.
     const ring = p.ring;
-    reduce(p, m);
+    const ok = reduce(p, m);
+    // The maelstrom's current drives ships in from swallowed water, at the same moments as their client did: before
+    // anything else that message brings (a Kraken's lash, a squall), and only for a message the game accepted.
+    if (ok && p.phase === 'battle' && (p.ring > ring || (m.t === 'endTurn' && m.by === who && p.ring > 0))) maelstromPush(ships, p.ring, p.treasures.filter((t) => t.side === who).map((t): [number, number] => [t.x, t.y]));
     if (p.strike && p.kraken?.side === who && ((m.t === 'kraken' && m.by !== who) || (m.t === 'endTurn' && m.by === who))) {
       const r = resolveAttack(ships, p.strike, false, shield);
       if (r.shielded) shield = false;
@@ -132,10 +133,6 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
       const crashed: XY[] = [];
       for (const s of ships) if (!s.sunk && !held(s) && before.get(s.id) === `${s.x},${s.y}`) crashed.push(shipCells(s).reduce((a, c) => (c[0] * fx + c[1] * fy > a[0] * fx + a[1] * fy ? c : a)));
       expect = sig(resolveAttack(ships, crashed, false).results);
-    }
-    if (p.phase === 'battle' && (p.ring > ring || (m.t === 'endTurn' && m.by === who && p.ring > 0))) {
-      const rim = rimCells(ships, p.ring);
-      if (p.ring > ring || rim.length) drown = sig(resolveAttack(ships, rim, false, false, true).results);
     }
   }
   return null;

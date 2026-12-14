@@ -77,19 +77,40 @@ export let MAELSTROM_MAX_RING = 5;
 export const inKraken = (cx: number, cy: number, x: number, y: number) => Math.abs(x - cx) <= 1 && Math.abs(y - cy) <= 1;
 /** True while a cell is still inside the chart after `ring` outer rings have gone under. */
 export const safe = (ring: number, x: number, y: number) => Math.min(x, y, N - 1 - x, N - 1 - y) >= ring;
-/** Cells of ships afloat that lie in the drowned rim and are not yet hit. */
-export function rimCells(ships: Ship[], ring: number): XY[] {
-  // The maelstrom tears at one section of each ship in drowned water at a time (the first from her stern), so a
-  // captain who notices has a turn or two to bring her out before she goes down.
-  const out: XY[] = [];
-  for (const s of ships) {
-    if (s.sunk) continue;
-    // A sound section first; once those are all struck, it floods one that was struck already (two floods sink her),
-    // so a ship left in drowned water still goes down in the end.
-    const cs = shipCells(s), drowned = (k: number) => !safe(ring, cs[k][0], cs[k][1]);
-    let i = cs.findIndex((_, k) => drowned(k) && !s.hits[k]);
-    if (i < 0 && s.kind !== 'merchant') i = cs.findIndex((_, k) => drowned(k) && !s.floods?.[k]);
-    if (i >= 0) out.push(cs[i]);
+/**
+ * The maelstrom's current drives every ship with a section in swallowed water (outside `ring`) in towards open
+ * sea: to the nearest place where all of her lies in safe water, clear of the other ships and of the `avoid` squares
+ * (her own side's treasure, which she must sail onto to take). She keeps her heading if
+ * she can; only when no such place is left does she come round to another. Nothing is damaged. Ships are taken in
+ * order (lowest id first), so the same fleet is always driven the same way. Returns the ships driven; a ship with
+ * nowhere to go is left where she is.
+ */
+export function maelstromPush(ships: Ship[], ring: number, avoid: XY[] = []): Ship[] {
+  const out: Ship[] = [];
+  const clear = (t: Placed) => shipCells(t).every(([x, y]) => safe(ring, x, y));
+  for (const s of [...ships].sort((a, b) => a.id - b.id)) {
+    if (s.sunk || clear(s)) continue;
+    const h0 = headingOf(s), [mx, my] = shipCells(s)[Math.floor(s.len / 2)];
+    let best: { t: Placed & { rev: boolean }; key: number } | null = null;
+    // Her own heading first, then a quarter either way, then about: each step round costs more than any distance.
+    [h0, (h0 + 1) % 4, (h0 + 3) % 4, (h0 + 2) % 4].forEach((h, rank) => {
+      if (best) return;
+      const dir: Dir = h % 2 === 0 ? 'h' : 'v', rev = h >= 2;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const t = { x, y, dir, len: s.len, rev };
+        if (!clear(t) || !fits(ships, t, s.id) || shipCells(t).some(([a, b]) => avoid.some(([c, d]) => a === c && b === d))) continue;
+        const [cx, cy] = shipCells(t)[Math.floor(s.len / 2)];
+        // The shortest drive (middle to middle), then the lowest row, then the lowest column.
+        const key = rank * 1e6 + (Math.abs(cx - mx) + Math.abs(cy - my)) * 1e3 + y * N + x;
+        if (!best || key < best.key) best = { t, key };
+      }
+    });
+    if (!best) continue;
+    const { t } = best as { t: Placed & { rev: boolean } };
+    // Damage stays on the same timbers: the record follows the squares from her stern.
+    if (!!s.rev !== t.rev) { s.hits.reverse(); s.floods?.reverse(); }
+    s.x = t.x; s.y = t.y; s.dir = t.dir; s.rev = t.rev;
+    out.push(s);
   }
   return out;
 }

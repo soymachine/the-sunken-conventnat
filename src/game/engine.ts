@@ -5,7 +5,7 @@ import { Order, pickOrder } from './orders';
 import { ITEMS, Item, MAX_ITEMS, START_DOUBLOONS } from './powerups';
 import {
   headingOf, useBoard, AP_PER_TURN, CellResult, Dir, KRAKEN_SEALS, Kind, MAELSTROM_MAX_RING, MAELSTROM_ROUND, N, Revealed, Rnd, Role, Ship, XY, attackCells, countScan, inBoard, inKraken, inZone, legalPlacement, peekFits, safe, peekShips, randomFleet, zoneFits,
-  repairShip, rimCells, resolveAttack, driftFleet, sailReach, sailShip, shipAt, shipCells, turnShip, canTurnShip, turnCost, Way,
+  repairShip, maelstromPush, resolveAttack, driftFleet, sailReach, sailShip, shipAt, shipCells, turnShip, canTurnShip, turnCost, Way,
 } from './rules';
 
 /** Blitz is the classic battle on a smaller chart with a smaller fleet and a short clock. */
@@ -176,8 +176,8 @@ export const price = (s: SidePub, it: Item) => ITEMS[it].price + (s.cmd === 'spy
 export const mayBuy = (s: SidePub, it: Item) => !(s.cmd === 'gunmaster' && it === 'longglass') && !(s.cmd === 'tidewarden' && it === 'current') && !(s.cmd === 'stormcaller' && it === 'winds');
 /** How long before the next ring goes under the maelstrom's coming counts as a danger to ships lying on it. */
 export const MAEL_WARN = 2;
-/** What the maelstrom threatens a ship with: 'drowned', she lies in swallowed water and loses a section as each of
- *  her captain's turns ends; 'doomed', she lies on the ring that goes under within MAEL_WARN rounds. */
+/** What the maelstrom has in store for a ship: 'drowned', she lies in swallowed water and its current drives her in
+ *  as her captain's turn ends; 'doomed', she lies on the ring that goes under within MAEL_WARN rounds. */
 export function shipDanger(p: Pub, s: Ship): 'drowned' | 'doomed' | null {
   if (s.sunk || p.mode === 'convoy' || p.phase !== 'battle') return null;
   const cs = shipCells(s);
@@ -216,9 +216,11 @@ function spawnTreasure(p: Pub, side: 0 | 1, kind: 'gold' | 'seal' = 'gold') {
 }
 
 /** Where `side` must place owed treasure `id`: the first square of their salted sequence that is on the chart,
- *  inside the maelstrom, and clear of their ships, their treasure and their wrecks. */
+ *  inside the maelstrom, and clear of their ships (sunk or afloat), their treasure and their wrecks. */
 export function dropSquare(p: Pub, side: 0 | 1, id: number, salt: string, ships: Ship[]): XY | null {
-  const taken = (x: number, y: number) => ships.some((s) => !s.sunk && shipCells(s).some(([a, b]) => a === x && b === y))
+  // Every hull counts, afloat or sunk: a ship may go down while her captain is still answering the same message, and
+  // the check must not depend on which came first.
+  const taken = (x: number, y: number) => ships.some((s) => shipCells(s).some(([a, b]) => a === x && b === y))
     || p.treasures.some((t) => t.side === side && t.x === x && t.y === y)
     || p.sides[side].sunk.some((s) => shipCells(s).some(([a, b]) => a === x && b === y));
   for (let k = 0; k < 400; k++) {
@@ -540,6 +542,8 @@ export class Client {
   cmd?: Cmd;
   /** Rings of the maelstrom this client has already answered for. */
   private ringSeen = 0;
+  /** My ships the maelstrom's current has just driven in towards open sea. */
+  onDrift: (ships: Ship[]) => void = () => {};
 
   constructor(public me: 0 | 1, seed: number, private out: (m: Msg) => void, private rnd: Rnd = Math.random, public name = 'Captain', mode: Mode = 'classic') {
     this.pub = newPub(seed, mode);
@@ -609,6 +613,14 @@ export class Client {
   private dropsSent = new Set<number>();
   private react(m: Msg) {
     const p = this.pub, theirs = m.by !== this.me;
+    // The maelstrom swallows another ring, or my turn ends with a ship in swallowed water (strayed there by sail or
+    // current): its current drives her in to the nearest open sea. Nothing is damaged and nothing is sent: where my
+    // ships lie stays mine. It comes first, before anything I answer, just as the logs are replayed when checked.
+    if (p.phase === 'battle' && (p.ring > this.ringSeen || (m.t === 'endTurn' && !theirs && p.ring > 0))) {
+      this.ringSeen = p.ring;
+      const driven = maelstromPush(this.ships, p.ring, p.treasures.filter((t) => t.side === this.me).map((t): XY => [t.x, t.y]));
+      if (driven.length) this.onDrift(driven);
+    }
     // Place any treasure owed to my waters, clear of my ships.
     for (const d of p.due || []) {
       if (d.side !== this.me || this.dropsSent.has(d.id)) continue;
@@ -675,14 +687,6 @@ export class Client {
       if (shielded) this.escort = false;
       if (r.results.some((c) => c.r === 'hit' || c.r === 'sunk')) { this.hurt = true; if (this.order?.id === 'unscathed') this.order.n = 0; }
       this.send({ t: 'result', ...r, kraken: true });
-    }
-    // The maelstrom swallows another ring: report what it took from my fleet.
-    // Anything that has strayed into drowned water (by sail, current or repair) goes under as my turn ends,
-    // armour or no: the sea takes it all.
-    if (p.phase === 'battle' && (p.ring > this.ringSeen || (m.t === 'endTurn' && !theirs && p.ring > 0))) {
-      const grown = p.ring > this.ringSeen, rim = rimCells(this.ships, p.ring);
-      this.ringSeen = p.ring;
-      if (grown || rim.length) { const r = resolveAttack(this.ships, rim, false, false, true); this.send({ t: 'drowned', results: r.results, lost: r.lost }); }
     }
     if (m.t === 'endTurn' && theirs && this.order && p.phase === 'battle') {
       if (this.order.id === 'unscathed' && !this.hurt && ++this.order.n >= 2) this.fulfil();

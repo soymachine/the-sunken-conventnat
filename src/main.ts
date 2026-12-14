@@ -241,6 +241,7 @@ async function start(s: Session, name: string) {
   hud.clearLog();
   hud.log(s.code ? `Room ${s.code}. Arrange your fleet, then turn the capstan.` : 'Arrange your fleet, then turn the capstan.');
   c.onNote = (t) => hud.log(t, 'good');
+  c.onDrift = (ships) => hud.log(L(`The maelstrom's current drives ${names(ships).replace(/^Your/, 'your')} in to open water.`, `La corriente del Maelstrom arrastra ${toObj(ships)} hacia aguas abiertas.`), '');
   c.onChange = (m, ok, replay) => {
     save();
     if (!ok) return;
@@ -491,9 +492,8 @@ function weather() {
   const key = `${p.round}:${p.current}`, drowned = endangered('drowned'), doomed = endangered('doomed'), left = maelstromIn(p);
   if (p.phase === 'battle' && key !== seen.mael && (drowned.length || doomed.length)) {
     seen.mael = key;
-    if (drowned.length) hud.log(L(`${names(drowned)} ${drowned.length === 1 ? 'lies' : 'lie'} in the maelstrom: a section goes under each time your turn ends. Sail clear!`, `${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en el Maelstrom: pierde${drowned.length === 1 ? '' : 'n'} una sección cada vez que acaba tu turno. ¡Sal de ahí!`), 'bad');
-    if (doomed.length && left !== null) hud.log(L(`The maelstrom swallows the next ring ${left === 1 ? 'next round' : `in ${left} rounds`}: ${names(doomed)} ${doomed.length === 1 ? 'lies' : 'lie'} on it.`, `El Maelstrom se traga el siguiente anillo ${left === 1 ? 'la próxima ronda' : `en ${left} rondas`}: ${names(doomed)} ${doomed.length === 1 ? 'está' : 'están'} en él.`), 'bad');
-    if (!quiet) sfx.play('thunder');
+    if (drowned.length) hud.log(L(`${names(drowned)} ${drowned.length === 1 ? 'lies' : 'lie'} in the maelstrom: the current will drive ${drowned.length === 1 ? 'her' : 'them'} in when your turn ends.`, `${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en el Maelstrom: la corriente ${drowned.length === 1 ? 'lo' : 'los'} arrastrará hacia dentro al acabar tu turno.`), '');
+    if (doomed.length && left !== null) hud.log(L(`The maelstrom swallows the next ring ${left === 1 ? 'next round' : `in ${left} rounds`}: its current will drive ${names(doomed).replace(/^Your/, 'your')} in.`, `El Maelstrom se traga el siguiente anillo ${left === 1 ? 'la próxima ronda' : `en ${left} rondas`}: su corriente arrastrará hacia dentro ${toObj(doomed)}.`), '');
   }
 }
 /** My ships the maelstrom threatens in that way. */
@@ -506,18 +506,10 @@ function names(ships: Ship[]) {
   const s = n.length > 1 ? `${n.slice(0, -1).join(', ')} ${L('and', 'y')} ${n[n.length - 1]}` : n[0];
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-/** End my turn; with ships in drowned water, ask first, once a turn. */
-let askedAt = '';
-async function endMyTurn() {
-  if (busy || !myTurn()) return;
-  const drowned = endangered('drowned'), key = `${c.pub.round}`;
-  if (drowned.length && askedAt !== key) {
-    const yes = await hud.ask(L('Ships in the maelstrom', 'Barcos en el Maelstrom'),
-      L(`${names(drowned)} ${drowned.length === 1 ? 'lies' : 'lie'} in drowned water and will lose a section when your turn ends.`, `${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en aguas tragadas y perderá${drowned.length === 1 ? '' : 'n'} una sección al acabar tu turno.`),
-      L('End the turn', 'Terminar el turno'), L('Keep the helm', 'Seguir al timón'));
-    if (!yes) return;
-    askedAt = key;
-  }
+/** "al Cúter y a la Fragata": the ships as the object of a Spanish verb. */
+const toObj = (ships: Ship[]) => ships.map((q) => (SHIP_ES[q.cls] ?? q.cls).replace(/^el /, 'al ').replace(/^la /, 'a la ')).join(' y ');
+/** End my turn. */
+function endMyTurn() {
   if (myTurn() && !busy) c.endTurn();
 }
 
@@ -722,7 +714,7 @@ function refresh() {
   // Ships the maelstrom has (red) or is about to have (amber) are marked under their hulls, whoever's turn it is.
   if (c.pub.phase === 'battle') for (const s of c.ships) {
     const d = shipDanger(c.pub, s);
-    if (d) for (const [x, y] of shipCells(s)) hl.push({ side: 'own', x, y, color: d === 'drowned' ? PAL.wax : PAL.amber, opacity: d === 'drowned' ? 0.6 : 0.4 });
+    if (d) for (const [x, y] of shipCells(s)) hl.push({ side: 'own', x, y, color: PAL.amber, opacity: d === 'drowned' ? 0.55 : 0.4 });
   }
   // A lifted ship casts a pale shadow on the squares where she would be set down.
   if (lifted && selected) for (const [x, y] of shipCells(selected)) if (inBoard(x, y)) hl.push({ side: 'own', x, y, color: invalid ? PAL.wax : 0xfff4d6, opacity: invalid ? 0.5 : 0.6 });
@@ -779,8 +771,8 @@ function refresh() {
   hud.undoButton(c.pub.phase === 'battle' && c.canUndo(), undoMove);
   // A standing warning while any of my ships is in drowned water, or on the ring about to go under.
   const drowned = endangered('drowned'), doomed = endangered('doomed'), left = maelstromIn(c.pub);
-  hud.maelWarn(drowned.length ? L(`⚠ ${names(drowned)} ${drowned.length === 1 ? 'is' : 'are'} in the maelstrom: a section goes under as each of your turns ends.`, `⚠ ${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en el Maelstrom: pierde${drowned.length === 1 ? '' : 'n'} una sección al acabar cada turno tuyo.`)
-    : doomed.length && left !== null ? L(`⚠ The next ring goes under ${left === 1 ? 'next round' : `in ${left} rounds`}: ${names(doomed)} ${doomed.length === 1 ? 'lies' : 'lie'} on it.`, `⚠ El próximo anillo se hunde ${left === 1 ? 'la próxima ronda' : `en ${left} rondas`}: ${names(doomed)} ${doomed.length === 1 ? 'está' : 'están'} en él.`) : null, !!drowned.length);
+  hud.maelWarn(drowned.length ? L(`⚠ ${names(drowned)} ${drowned.length === 1 ? 'is' : 'are'} in the maelstrom: the current will drive ${drowned.length === 1 ? 'her' : 'them'} in when your turn ends.`, `⚠ ${names(drowned)} ${drowned.length === 1 ? 'está' : 'están'} en el Maelstrom: la corriente ${drowned.length === 1 ? 'lo' : 'los'} arrastrará hacia dentro al acabar tu turno.`)
+    : doomed.length && left !== null ? L(`⚠ The next ring goes under ${left === 1 ? 'next round' : `in ${left} rounds`}: ${names(doomed)} ${doomed.length === 1 ? 'lies' : 'lie'} on it and will be driven in.`, `⚠ El próximo anillo se hunde ${left === 1 ? 'la próxima ronda' : `en ${left} rondas`}: ${names(doomed)} ${doomed.length === 1 ? 'está' : 'están'} en él y ${doomed.length === 1 ? 'será arrastrado' : 'serán arrastrados'} hacia dentro.`) : null, false);
 }
 
 /* ---------- placement ---------- */
