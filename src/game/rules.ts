@@ -77,12 +77,45 @@ export let MAELSTROM_MAX_RING = 5;
 export const inKraken = (cx: number, cy: number, x: number, y: number) => Math.abs(x - cx) <= 1 && Math.abs(y - cy) <= 1;
 /** True while a cell is still inside the chart after `ring` outer rings have gone under. */
 export const safe = (ring: number, x: number, y: number) => Math.min(x, y, N - 1 - x, N - 1 - y) >= ring;
-/** Cells of ships afloat that lie in the drowned rim and are not yet hit. */
-export function rimCells(ships: Ship[], ring: number): XY[] {
-  const out: XY[] = [];
-  for (const s of ships) if (!s.sunk) shipCells(s).forEach(([x, y], i) => { if (!s.hits[i] && !safe(ring, x, y)) out.push([x, y]); });
+/**
+ * The maelstrom's current drives every ship with a section in swallowed water (outside `ring`) in towards open
+ * sea: to the nearest place where all of her lies in safe water, clear of the other ships and of the `avoid` squares
+ * (her own side's treasure, which she must sail onto to take). She keeps her heading if
+ * she can; only when no such place is left does she come round to another. Nothing is damaged. Ships are taken in
+ * order (lowest id first), so the same fleet is always driven the same way. Returns the ships driven; a ship with
+ * nowhere to go is left where she is.
+ */
+export function maelstromPush(ships: Ship[], ring: number, avoid: XY[] = []): Ship[] {
+  const out: Ship[] = [];
+  const clear = (t: Placed) => shipCells(t).every(([x, y]) => safe(ring, x, y));
+  for (const s of [...ships].sort((a, b) => a.id - b.id)) {
+    if (s.sunk || clear(s)) continue;
+    const h0 = headingOf(s), [mx, my] = shipCells(s)[Math.floor(s.len / 2)];
+    let best: { t: Placed & { rev: boolean }; key: number } | null = null;
+    // Her own heading first, then a quarter either way, then about: each step round costs more than any distance.
+    [h0, (h0 + 1) % 4, (h0 + 3) % 4, (h0 + 2) % 4].forEach((h, rank) => {
+      if (best) return;
+      const dir: Dir = h % 2 === 0 ? 'h' : 'v', rev = h >= 2;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const t = { x, y, dir, len: s.len, rev };
+        if (!clear(t) || !fits(ships, t, s.id) || shipCells(t).some(([a, b]) => avoid.some(([c, d]) => a === c && b === d))) continue;
+        const [cx, cy] = shipCells(t)[Math.floor(s.len / 2)];
+        // The shortest drive (middle to middle), then the lowest row, then the lowest column.
+        const key = rank * 1e6 + (Math.abs(cx - mx) + Math.abs(cy - my)) * 1e3 + y * N + x;
+        if (!best || key < best.key) best = { t, key };
+      }
+    });
+    if (!best) continue;
+    const { t } = best as { t: Placed & { rev: boolean } };
+    // Damage stays on the same timbers: the record follows the squares from her stern.
+    if (!!s.rev !== t.rev) { s.hits.reverse(); s.floods?.reverse(); }
+    s.x = t.x; s.y = t.y; s.dir = t.dir; s.rev = t.rev;
+    out.push(s);
+  }
   return out;
 }
+/** Whether any section of this ship lies in water the maelstrom has swallowed (`ring`), or will (`ring + 1`). */
+export const inMaelstrom = (s: Ship, ring: number) => !s.sunk && ring > 0 && shipCells(s).some(([x, y]) => !safe(ring, x, y));
 export const inBoard = (x: number, y: number) => x >= 0 && y >= 0 && x < N && y < N;
 export const inZone = (cx: number, cy: number, x: number, y: number) => Math.abs(x - cx) <= ZONE && Math.abs(y - cy) <= ZONE;
 /** Nearest legal centre for a spyglass, so that its whole 5×5 patch lies on the chart. */
@@ -240,7 +273,8 @@ export function countScan(ships: Ship[], x: number, y: number): number {
 /** How many cells a ship may sail in one action in that direction (0 when blocked). */
 /** Unit steps for the four headings, clockwise on the chart: east, south, west, north. */
 const HEAD: XY[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-export type Way = 'left' | 'right';
+/** A quarter turn to port or starboard, or about: a half turn that puts her bow where her stern was. */
+export type Way = 'left' | 'right' | 'about';
 /** 0 east, 1 south, 2 west, 3 north. */
 export const headingOf = (s: Pick<Ship, 'dir' | 'rev'>) => (s.dir === 'h' ? (s.rev ? 2 : 0) : s.rev ? 3 : 1);
 /** The cell under the ship's bow. */
@@ -249,11 +283,12 @@ export const bowCell = (s: Placed & Pick<Ship, 'rev'>): XY => { const cs = shipC
 /** Where a ship would lie after sailing `k` cells ahead. */
 export const ahead = <T extends Placed & Pick<Ship, 'rev'>>(s: T, k: number): T => { const [fx, fy] = HEAD[headingOf(s)]; return { ...s, x: s.x + fx * k, y: s.y + fy * k }; };
 
-/** How many cells a ship may sail ahead in one action (0 when blocked). Ships cannot back up. */
+/** How many cells a ship may sail in one action (0 when blocked): ahead (`delta` 1), or one square astern
+ *  (`delta` -1, backing her sails: whatever the wind, but not while she is taking water). */
 export function sailReach(ships: Ship[], id: number, delta: 1 | -1 = 1, wind?: number, fair = true): number {
   const s = ships.find((q) => q.id === id);
-  if (!s || s.sunk || s.chained || delta !== 1) return 0;
-  const max = sailMax(s, wind, fair), [fx, fy] = HEAD[headingOf(s)];
+  if (!s || s.sunk || s.chained) return 0;
+  const max = delta === 1 ? sailMax(s, wind, fair) : flooded(s) > 0 ? 0 : 1, [fx, fy] = HEAD[headingOf(s)].map((v) => v * delta);
   let n = 0;
   for (let k = 1; k <= max; k++) {
     if (!fits(ships, { ...s, x: s.x + fx * k, y: s.y + fy * k }, s.id)) break;
@@ -262,14 +297,15 @@ export function sailReach(ships: Ship[], id: number, delta: 1 | -1 = 1, wind?: n
   return n;
 }
 
-/** Sail a ship ahead. Returns the debris a damaged ship leaves behind, or null if illegal. */
+/** Sail a ship ahead (or astern). Returns the debris a damaged ship leaves behind, or null if illegal. */
 export function sailShip(ships: Ship[], id: number, delta: 1 | -1, steps: number, wind?: number, fair = true): XY[] | null {
   if (steps < 1 || steps > sailReach(ships, id, delta, wind, fair)) return null;
-  const s = ships.find((q) => q.id === id)!, [fx, fy] = HEAD[headingOf(s)];
+  const s = ships.find((q) => q.id === id)!, [fx, fy] = HEAD[headingOf(s)].map((v) => v * delta);
   const debris: XY[] = [];
   for (let k = 0; k < steps; k++) {
     const cs = shipCells(s);
-    if (damage(s) > 0) debris.push(s.rev ? cs[cs.length - 1] : cs[0]); // the cell the stern leaves
+    // The square she leaves behind: under her stern going ahead, under her bow going astern.
+    if (damage(s) > 0) debris.push((s.rev ? delta === 1 : delta === -1) ? cs[cs.length - 1] : cs[0]);
     s.x += fx; s.y += fy;
   }
   return debris;
@@ -283,27 +319,54 @@ const pivotOf = (len: number) => Math.floor((len - 1) / 2);
 /** The square that stays put when the ship turns. */
 export const pivotCell = (s: Placed & Pick<Ship, 'rev'>): XY => { const mid = pivotOf(s.len); return shipCells(s)[s.rev ? s.len - 1 - mid : mid]; };
 
-/** Where a ship would lie after a quarter turn to port (left) or starboard (right) about its pivot. */
-export function turned(s: Ship, way: Way = 'right'): Placed & { rev: boolean } {
-  const h = (headingOf(s) + (way === 'right' ? 1 : 3)) % 4, mid = pivotOf(s.len);
-  const [px, py] = pivotCell(s), [fx, fy] = HEAD[h];
-  // Sections are counted from the stern; the middle one stays where it is.
-  const stern: XY = [px - mid * fx, py - mid * fy], bow: XY = [px + (s.len - 1 - mid) * fx, py + (s.len - 1 - mid) * fy];
+/** Where a ship would lie after a quarter turn about the section `at` (counted from the stern, the pivot by default). */
+function turnedAbout(s: Placed & Pick<Ship, 'rev'>, way: 'left' | 'right', at: number): Placed & { rev: boolean } {
+  const h = (headingOf(s) + (way === 'right' ? 1 : 3)) % 4;
+  const [px, py] = shipCells(s)[s.rev ? s.len - 1 - at : at], [fx, fy] = HEAD[h];
+  // Sections are counted from the stern; the one at `at` stays where it is.
+  const stern: XY = [px - at * fx, py - at * fy], bow: XY = [px + (s.len - 1 - at) * fx, py + (s.len - 1 - at) * fy];
   return { x: Math.min(stern[0], bow[0]), y: Math.min(stern[1], bow[1]), dir: h % 2 === 0 ? 'h' : 'v', len: s.len, rev: h >= 2 };
+}
+/** The sections a ship may turn about, best first: her pivot, then the others outward from it, nearer the bow first. */
+function pivots(len: number): number[] {
+  const mid = pivotOf(len), out = [mid];
+  for (let d = 1; d < len; d++) for (const k of [mid + d, mid - d]) if (k >= 0 && k < len) out.push(k);
+  return out;
+}
+
+/**
+ * Where a ship would lie after turning. A quarter turn swings about her pivot; when that will not fit (against the
+ * edge of the chart, or another ship), she warps round on a spring about another section instead: the first, from
+ * the pivot outwards, that leaves her clear. About, she lies on the same squares with her bow where her stern was.
+ * Pass `ships` to look for room; without them the plain turn about her pivot is given.
+ */
+export function turned(s: Ship, way: Way = 'right', ships?: Ship[]): Placed & { rev: boolean } {
+  if (way === 'about') return { x: s.x, y: s.y, dir: s.dir, len: s.len, rev: !s.rev };
+  const plain = turnedAbout(s, way, pivotOf(s.len));
+  if (!ships) return plain;
+  for (const at of pivots(s.len)) { const t = turnedAbout(s, way, at); if (fits(ships, t, s.id)) return t; }
+  return plain;
+}
+
+/** Action points a turn costs: one; about costs two for the long ships (the Ship of the Line, the Frigate); a ship
+ *  with two or more hits answers her helm slowly and pays one more. */
+export function turnCost(s: Pick<Ship, 'len' | 'hits'>, way: Way): number {
+  return (way === 'about' && s.len >= 4 ? 2 : 1) + (damage(s as Ship) >= 2 ? 1 : 0);
 }
 
 export function canTurnShip(ships: Ship[], id: number, way: Way = 'right'): boolean {
   const s = ships.find((q) => q.id === id);
-  if (!s || s.sunk || s.chained || damage(s) >= 2) return false;
-  return fits(ships, turned(s, way), s.id);
+  if (!s || s.sunk || s.chained) return false;
+  return fits(ships, turned(s, way, ships), s.id);
 }
 
-/** Rotate a ship 90° around its middle section. Ships with two or more hits cannot turn. */
+/** Turn a ship a quarter (warping round on a spring when she must) or about. */
 export function turnShip(ships: Ship[], id: number, way: Way = 'right'): boolean {
   if (!canTurnShip(ships, id, way)) return false;
-  const s = ships.find((q) => q.id === id)!, t = turned(s, way);
-  // Damage stays on the same timbers: flip the record when bow and stern swap ends.
-  if (!!s.rev !== t.rev) { s.hits.reverse(); s.floods?.reverse(); }
+  const s = ships.find((q) => q.id === id)!, t = turned(s, way, ships);
+  // Damage stays on the same timbers: flip the record when bow and stern swap ends. (About, she lies on the very same
+  // squares, and the record follows the squares.)
+  if (way !== 'about' && !!s.rev !== t.rev) { s.hits.reverse(); s.floods?.reverse(); }
   Object.assign(s, t);
   return true;
 }

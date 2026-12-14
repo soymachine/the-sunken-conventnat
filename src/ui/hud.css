@@ -1064,3 +1064,23 @@ html.cvd .logPanel li.good span { color: #1f6fa0; }
 .cmdModal .dossier .cmdPic img { max-height: 376px; }
 #boot .bootIn h1 img { display: block; width: min(560px, 70vw); margin: 0 auto 8px; opacity: 0; transition: opacity .5s; filter: drop-shadow(0 10px 20px rgba(0, 0, 0, .6)); }
 #boot .bootIn h1 img.in { opacity: 1; }
+
+/* ---------- the helm of the selected ship: every manoeuvre beside her, with its cost ---------- */
+.helmBar { position: fixed; z-index: 9; display: flex; gap: 6px; padding: 6px; pointer-events: auto; background: rgba(20, 14, 8, .82); border: 1px solid var(--brass); border-radius: 6px; box-shadow: 0 8px 20px rgba(0, 0, 0, .6); }
+.helmBar button { position: relative; display: grid; grid-template-rows: auto auto; justify-items: center; gap: 2px; min-width: 64px; padding: 6px 8px 5px; cursor: pointer; font: 700 10px var(--label); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); background: var(--parch); border: 1px solid var(--brass); border-radius: 4px; }
+.helmBar button b { font: 400 20px/1 var(--label); color: var(--wax); }
+.helmBar button kbd { position: absolute; left: 4px; top: 3px; font: 700 9px var(--label); color: #7a6440; }
+.helmBar button:hover:not(:disabled), .helmBar button:focus-visible { background: #fff8e6; color: var(--wax); outline: none; }
+.helmBar button:disabled { opacity: .45; cursor: not-allowed; }
+.helmBar button:disabled b { color: #6b5a40; }
+.helmBar .cost { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; display: grid; place-items: center; font: 700 10px var(--label); font-style: normal; letter-spacing: 0; color: #f3e6c4; background: url('/ui/ap_seal.webp') center / contain no-repeat; text-shadow: 0 1px 2px #000; }
+.undoBtn { position: fixed; z-index: 8; left: 24px; bottom: 188px; display: flex; align-items: center; gap: 8px; padding: 8px 14px; cursor: pointer; font: 700 11px var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); background: var(--parch); border: 1px solid var(--brass); border-radius: 4px; box-shadow: 0 6px 14px rgba(0, 0, 0, .6); }
+.undoBtn:hover { background: #fff8e6; color: var(--wax); }
+
+/* ---------- the maelstrom: a standing warning, and endangered ships marked in the fleet ---------- */
+.maelWarn { position: fixed; z-index: 7; left: 50%; top: 168px; transform: translateX(-50%); max-width: min(680px, 90vw); margin: 0; padding: 8px 18px; text-align: center; font: italic 15px/1.35 var(--body, Georgia, serif); color: #3b2306; background: #f2d38c; border: 1px solid #b07a1f; border-radius: 4px; box-shadow: 0 6px 16px rgba(0, 0, 0, .55); pointer-events: none; }
+.maelWarn.urgent { color: #fff3e6; background: #8c2f1b; border-color: #e7a07c; animation: maelWarn 1.4s ease-in-out infinite; }
+@keyframes maelWarn { 50% { box-shadow: 0 0 0 4px rgba(231, 92, 60, .45), 0 6px 16px rgba(0, 0, 0, .55); } }
+#fleet li.drowned .pips i { box-shadow: 0 0 0 2px #e0442a; animation: maelPip 1s ease-in-out infinite; }
+#fleet li.doomed .pips i { box-shadow: 0 0 0 2px #d9a441; }
+@keyframes maelPip { 50% { box-shadow: 0 0 0 3px #ff7a52; } }
