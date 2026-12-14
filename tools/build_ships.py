@@ -79,7 +79,7 @@ class Hull:
     below the rail so painted strakes come out as clean bands, then round to the keel."""
     def __init__(s, B, deck, rail, keel_z=-0.068, rise=0.024, bow_rise=0.012, full=(0.44, 0.44), pinch=0.32,
                  bow_exp=2.1, forefoot=(0.72, 0.168), counter=0.05, tumble=0.0, poop=None, fc=None,
-                 bands=(), flat=0.55, stem_post=0.25):
+                 bands=(), flat=0.55, stem_post=0.25, castle_key=None):
         s.__dict__.update(locals()); del s.__dict__['s']
     def half_beam(s, u):
         f0, f1 = s.full
@@ -99,8 +99,11 @@ class Hull:
         if s.fc: r += s.fc[1] * smooth(s.fc[0] - 0.012, s.fc[0] + 0.012, u)
         return r
     def deck_z(s, u): return s.deck + s.castle(u)
-    def top(s, u):
-        return s.deck + s.rail + s.rise * ((u - 0.5) / 0.5) ** 2 + (s.bow_rise * ((u - 0.75) / 0.25) ** 2 if u > 0.75 else 0) + s.castle(u)
+    def sheer(s, u):
+        """The rail's sweep without the raised poop and forecastle: the strakes, wales and gun ports follow it, so they
+        run unbroken from stem to stern instead of stepping up where the castles rise."""
+        return s.deck + s.rail + s.rise * ((u - 0.5) / 0.5) ** 2 + (s.bow_rise * ((u - 0.75) / 0.25) ** 2 if u > 0.75 else 0)
+    def top(s, u): return s.sheer(u) + s.castle(u)
     def width(s, u, z):
         """Half-width of the section at station u and height z."""
         zt, zk, b = s.top(u), s.keel(u), s.half_beam(u)
@@ -112,7 +115,8 @@ class Hull:
         return y
     def band(s, u, z):
         if z < -0.0008: return 'bottom'
-        d = s.top(u) - z
+        d = s.sheer(u) - z
+        if d < -0.0005: return s.castle_key or s.bands[0][2]   # the bulwark raised over the poop and forecastle
         for d0, d1, k in s.bands:
             if d0 <= d < d1: return k
         return 'hull'
@@ -125,9 +129,9 @@ def build_hull(H, NS=48):
     for i in range(NS + 1):
         u = i / NS
         x = u - 0.5
-        zt, zk = H.top(u), H.keel(u)
-        zs = [zt - d for d in depths]
-        z1 = zt - dmax
+        zt, zk, zh = H.top(u), H.keel(u), H.sheer(u)
+        zs = [zt] + [zh - d for d in depths]   # the castle's bulwark above the sheer (no height where there is none)
+        z1 = zh - dmax
         zw = min(max(0.0, zk), z1)
         zs += [z1 + (zw - z1) * k / 3 for k in (1, 2, 3)]
         n2 = 10
@@ -416,14 +420,20 @@ def deck_gun(at, turret=False, ship_len=3, raised=0.0):
 def gunports(H, depth, us, size=(0.022, 0.016), key='port', lids=None):
     for side in (-1, 1):
         for k, u in enumerate(us):
-            z = H.top(u) - depth
+            z = H.sheer(u) - depth
             y = side * (H.width(u, z) + 0.0015)
             box(f'port_{depth}_{side}_{k}', (u - 0.5, y, z), (size[0], 0.004, size[1]), key)
             if lids: box(f'lid_{depth}_{side}_{k}', (u - 0.5, y + side * 0.003, z + size[1] / 2 + 0.004), (size[0] * 1.05, 0.003, 0.007), lids)
 
 def stern(H, rows, gallery=False, key='window'):
-    """Windows across the transom, in rows (depth below the taffrail, count), and quarter galleries."""
+    """Windows across the transom, in rows (depth below the taffrail, count), on a painted stern board, and quarter
+    galleries: a glazed box on each quarter with a gilt cap above and a drop below."""
     zt = H.top(0)
+    board = next((k for _, _, k in H.bands if k in ('ochre', 'tan', 'band')), None)
+    if board:
+        z0, z1 = zt - rows[-1][0] - 0.016, zt - 0.003
+        w = min(H.width(0.0, z) for z in (z0, z1, (z0 + z1) / 2))
+        box('stern_board', (-0.5006, 0, (z0 + z1) / 2), (0.0012, 1.84 * w, z1 - z0), board)
     for r, (depth, n) in enumerate(rows):
         z = zt - depth
         w = H.width(0.0, z)
@@ -432,11 +442,18 @@ def stern(H, rows, gallery=False, key='window'):
             box(f'stern_win_{r}_{k}', (-0.501, y, z), (0.004, 1.2 * w / n, 0.012), key)
         box(f'stern_rail_{r}', (-0.502, 0, z - 0.011), (0.004, w * 1.7, 0.003), 'gilt')
     if gallery:
+        body = board or 'gilt'
         for side in (-1, 1):
             z = zt - rows[0][0]
             u = 0.04
+            x = u - 0.5 + 0.02
             y = side * (H.width(u, z) + 0.006)
-            box(f'gallery_{side}', (u - 0.5 + 0.02, y, z - 0.004), (0.05, 0.012, 0.03), lambda c, n: 'window' if abs(n.y) > 0.5 else 'gilt')
+            box(f'gallery_{side}', (x, y, z - 0.004), (0.05, 0.012, 0.03), body)
+            for k in range(3):
+                box(f'gallery_win_{side}_{k}', (x - 0.016 + k * 0.016, y + side * 0.0062, z - 0.002), (0.011, 0.0012, 0.013), key)
+            rod(f'gallery_sill_{side}', (x - 0.025, y + side * 0.0066, z - 0.0105), (x + 0.025, y + side * 0.0066, z - 0.0105), 0.0012, 'gilt', segs=5)
+            box(f'gallery_cap_{side}', (x, y, z + 0.0145), (0.052, 0.013, 0.007), 'gilt', taper=0.5)
+            box(f'gallery_drop_{side}', (x, y, z - 0.0225), (0.048, 0.012, 0.007), 'gilt', taper=-0.6)
 
 def figure_rudder(H):
     box('rudder', (-0.506, 0, (H.keel(0) + H.top(0) * 0.6) / 2), (0.014, 0.006, H.top(0) * 0.6 - H.keel(0)), 'wood')
@@ -445,6 +462,175 @@ def bowsprit(H, end, start_u=0.97):
     s = Vector((start_u - 0.5, 0, H.top(start_u) - 0.01))
     rod('bowsprit', s, end, 0.0065, 'spar', r2=0.0038)
     return s
+
+
+# ---------- fittings (0.55.0) ----------
+def boat(name, c, L, W, D, key='tan', along=(1, 0, 0), keel_rise=0.3):
+    """A ship's boat: a lofted open shell with a pointed bow and a small transom, a floor and two thwarts.
+    `c` is the middle of her keel; `along` the way her bow points (in the XY plane)."""
+    c, a = Vector(c), Vector(along).normalized()
+    side = Vector((-a.y, a.x, 0))
+    def P(x, y, z): return c + a * x + side * y + Vector((0, 0, z))
+    bm = bmesh.new()
+    n, rings = 10, []
+    for i in range(n + 1):
+        t = i / n
+        hw = W / 2 * ((0.72 + 0.28 * (t / 0.45) ** 0.5) if t < 0.45 else max(0.0, 1 - ((t - 0.45) / 0.55) ** 2) ** 0.55)
+        z0 = D * keel_rise * t ** 3
+        x = -L / 2 + L * t
+        rings.append([bm.verts.new(P(x, y, z)) for y, z in ((-hw, D), (-hw * 0.82, D * 0.38 + z0 * 0.5), (0, z0), (hw * 0.82, D * 0.38 + z0 * 0.5), (hw, D))])
+    for i in range(n):
+        for j in range(4):
+            try: bm.faces.new((rings[i][j], rings[i + 1][j], rings[i + 1][j + 1], rings[i][j + 1]))
+            except ValueError: pass
+    bm.faces.new(rings[0])                                                    # the transom
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = obj(name, bm, KEY(key))
+    s = o.modifiers.new('thick', 'SOLIDIFY'); s.thickness = 0.0012
+    # Her floor (the inside, seen from above) and two thwarts across her.
+    bm = bmesh.new()
+    ring = []
+    for i in range(1, n):
+        t = i / n
+        hw = W / 2 * ((0.72 + 0.28 * (t / 0.45) ** 0.5) if t < 0.45 else max(0.0, 1 - ((t - 0.45) / 0.55) ** 2) ** 0.55) * 0.8
+        ring.append((-L / 2 + L * t, hw))
+    vs = [bm.verts.new(P(x, -y, D * 0.5)) for x, y in ring] + [bm.verts.new(P(x, y, D * 0.5)) for x, y in reversed(ring)]
+    bm.faces.new(vs)
+    obj(f'{name}_floor', bm, KEY('inner'))
+    for t in (0.3, 0.6):
+        x = -L / 2 + L * t
+        bm = bmesh.new()
+        hw = W / 2 * 0.92
+        q = [bm.verts.new(P(x + dx, y, D * 0.82)) for dx, y in ((-L * 0.03, -hw), (L * 0.03, -hw), (L * 0.03, hw), (-L * 0.03, hw))]
+        bm.faces.new(q)
+        o = obj(f'{name}_thwart_{t}', bm, KEY('wood'))
+        s = o.modifiers.new('thick', 'SOLIDIFY'); s.thickness = 0.0015
+
+def chocks(c, L, W, along=(1, 0, 0), h=0.008):
+    """Two cradles a boat rests in on deck."""
+    c, a = Vector(c), Vector(along).normalized()
+    for t in (-0.28, 0.28):
+        p = c + a * (L * t)
+        box(f'chock_{p.x:.3f}_{p.y:.3f}', p + Vector((0, 0, h / 2)), (0.006 if abs(a.x) > 0.5 else W * 1.1, W * 1.1 if abs(a.x) > 0.5 else 0.006, h), 'wood')
+
+def anchor(name, top, side, s, stock_key='wood'):
+    """An anchor hung flat against the bow from its cathead: `top` is its ring, `side` the side it hangs on, `s` its
+    shank's length. Shank, stock across it at the top, two arms ending in flukes."""
+    top = Vector(top)
+    foot = top + Vector((0, 0, -s))
+    rod(f'{name}_shank', top, foot, s * 0.045, 'iron3', segs=6)
+    rod(f'{name}_stock', top + Vector((0, -side * s * 0.02, -s * 0.12)) + Vector((0, side * s * 0.3, 0)), top + Vector((0, 0, -s * 0.12)) + Vector((0, -side * s * 0.3, 0)),
+        s * 0.04, stock_key, segs=6)
+    rod(f'{name}_ring', top + Vector((0, 0, s * 0.04)), top + Vector((0, 0, -s * 0.02)), s * 0.07, 'iron3', segs=8)
+    for dx in (-1, 1):
+        tip = foot + Vector((dx * s * 0.34, 0, s * 0.3))
+        rod(f'{name}_arm_{dx}', foot + Vector((0, 0, s * 0.02)), tip, s * 0.04, 'iron3', segs=6)
+        box(f'{name}_fluke_{dx}', foot.lerp(tip, 0.82) + Vector((0, 0, 0)), (s * 0.14, s * 0.03, s * 0.16), 'iron3')
+
+def catheads(H, u, s, stock_key='wood', reach=0.028):
+    """A cathead jutting out over each bow at the rail, with an anchor catted beneath it."""
+    zt = H.top(u)
+    for side in (-1, 1):
+        y = side * H.width(u, zt)
+        rod(f'cathead_{side}', (u - 0.5 - 0.004, y * 0.8, zt - 0.004), (u - 0.5 + 0.006, y + side * reach, zt + 0.002), 0.0042, 'wood', segs=6)
+        yz = H.width(u, zt - s * 0.6)
+        anchor(f'anchor_{side}', (u - 0.5 + 0.004, side * max(yz + 0.004, H.width(u, zt) + reach * 0.6), zt - 0.004), side, s, stock_key)
+
+def head(H, figure='gilt', rails='wood'):
+    """The beakhead under the bowsprit: a knee of the head carried forward of the stem, a figurehead on its tip, and
+    a pair of head rails sweeping back to the bows."""
+    zt = H.top(1.0)
+    x0 = 0.497
+    bm = bmesh.new()
+    prof = [(x0, zt - 0.064), (x0 + 0.012, zt - 0.05), (x0 + 0.036, zt - 0.016), (x0 + 0.04, zt - 0.006), (x0, zt - 0.006)]
+    t = 0.0045
+    f = [bm.verts.new((x, -t, z)) for x, z in prof]; b = [bm.verts.new((x, t, z)) for x, z in prof]
+    bm.faces.new(f); bm.faces.new(list(reversed(b)))
+    for i in range(len(prof)):
+        j = (i + 1) % len(prof)
+        bm.faces.new((f[i], f[j], b[j], b[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    obj('head_knee', bm, KEY('wood'))
+    rod('figurehead', (x0 + 0.03, 0, zt - 0.026), (x0 + 0.044, 0, zt - 0.002), 0.0062, figure, segs=8, r2=0.0045)
+    disc('figurehead_head', (x0 + 0.045, 0, zt + 0.001), 0.0048, 0.007, figure, segs=8)
+    for side in (-1, 1):
+        for dz in (0.0, 0.014):
+            a = Vector((x0 + 0.034, side * 0.004, zt - 0.012 - dz))
+            u = 0.935
+            b = Vector((u - 0.5, side * H.width(u, zt - 0.012 - dz) * 0.98, zt - 0.01 - dz))
+            m = a.lerp(b, 0.5) + Vector((0, side * 0.006, -0.004))
+            rod(f'headrail_{side}_{dz}_a', a, m, 0.0018, rails, segs=5)
+            rod(f'headrail_{side}_{dz}_b', m, b, 0.0018, rails, segs=5)
+
+def lanterns(H, n=3, size=0.012):
+    """Stern lanterns on the taffrail: a glazed body under a gilt cap."""
+    zt = H.top(0.0)
+    w = H.width(0.0, zt)
+    ys = [0.0] if n == 1 else [-w * 0.7, 0.0, w * 0.7]
+    for k, y in enumerate(ys):
+        z = zt + size * (1.0 if y == 0 else 0.6)
+        rod(f'lantern_post_{k}', (-0.498, y, zt - 0.004), (-0.503, y, z - size * 0.45), size * 0.12, 'gilt', segs=5)
+        box(f'lantern_{k}', (-0.503, y, z), (size * 0.75, size * 0.75, size), lambda c, n_: 'gilt' if abs(n_.z) > 0.5 else 'ochre', taper=0.25)
+        rod(f'lantern_cap_{k}', (-0.503, y, z + size * 0.5), (-0.503, y, z + size * 0.85), size * 0.42, 'gilt', segs=8, r2=0.0005)
+
+def nettings(H, u0, u1, r=0.0042, n=12):
+    """Hammocks stowed along the rails of the waist: a pale roll of canvas on each side, as men-of-war carried them."""
+    for side in (-1, 1):
+        pts = []
+        for i in range(n + 1):
+            u = u0 + (u1 - u0) * i / n
+            zt = H.top(u)
+            pts.append(Vector((u - 0.5, side * (H.width(u, zt) - 0.0035), zt + r * 0.8)))
+        for i in range(n):
+            rod(f'netting_{side}_{i}', pts[i], pts[i + 1], r, 'canvas2', segs=6)
+
+def bulkheads(H, doors=2):
+    """The breastwork across the deck where the poop and the forecastle rise: a planked front with doors and a rail."""
+    for edge, face in (((H.poop[0] + 0.012) if H.poop else None, 1), ((H.fc[0] - 0.012) if H.fc else None, -1)):
+        if edge is None: continue
+        zd = H.deck_z(edge)
+        hgt = H.deck_z(edge - face * 0.03) - zd
+        w = H.width(edge, zd + hgt) - 0.006
+        x = edge - 0.5
+        box(f'bulkhead_{face}', (x, 0, zd + hgt / 2), (0.004, 2 * w, hgt), 'inner')
+        for k in range(doors):
+            y = (-0.5 + (k + 0.5) / doors) * w
+            box(f'door_{face}_{k}', (x + face * 0.0024, y, zd + hgt * 0.42), (0.0012, w * 0.22, hgt * 0.7), 'port')
+        rod(f'breastrail_{face}', (x, -w, zd + hgt + 0.004), (x, w, zd + hgt + 0.004), 0.0018, 'gilt', segs=5)
+        for k in range(7):
+            y = (-1 + 2 * k / 6) * w * 0.98
+            rod(f'baluster_{face}_{k}', (x, y, zd + hgt), (x, y, zd + hgt + 0.004), 0.0009, 'gilt', segs=4)
+
+def spritsail_rig(H, start, end, yard_w):
+    """Under the bowsprit: a spritsail yard across it, and a dolphin striker with its martingale stays."""
+    s, e = Vector(start), Vector(end)
+    p = s.lerp(e, 0.42)
+    rod('spritsail_yard', p + Vector((0, -yard_w, -0.008)), p + Vector((0, yard_w, -0.008)), 0.0032, 'spar', r2=0.0024)
+    q = s.lerp(e, 0.55)
+    box('bowsprit_cap', q, (0.006, 0.016, 0.014), 'wood')
+    foot = q + Vector((0, 0, -0.05))
+    rod('dolphin_striker', q, foot, 0.0022, 'spar', segs=6)
+    rod('martingale', foot, e, 0.0009, 'rope', segs=4)
+    rod('bobstay', foot, Vector((0.49, 0, H.top(1.0) - 0.06)), 0.0011, 'rope', segs=4)
+
+def backstays(H, m, at_z, n=2, aft=0.07):
+    """Topmast backstays: from the topmast head down and aft to the ship's side."""
+    top = m.at(at_z)
+    for side in (-1, 1):
+        for k in range(n):
+            x = m.x - aft - k * 0.022
+            u = x + 0.5
+            rod(f'backstay_{m.name}_{side}_{k}', top + Vector((0, side * 0.004, 0)), (x, side * H.width(u, H.top(u)) * 1.02, H.top(u)), 0.0009, 'rope', segs=4)
+
+def deadeyes(H, m, n=3, spread=0.025):
+    """The deadeyes in the chains, where each shroud is set up."""
+    u0 = m.x + 0.5
+    for side in (-1, 1):
+        for k in range(n):
+            dx = -spread * (k - (n - 1) / 2) - 0.01
+            u = u0 + dx
+            zt = H.top(u)
+            rod(f'deadeye_{m.name}_{side}_{k}', (m.x + dx, side * (H.width(u, zt) * 1.04), zt - 0.002), (m.x + dx, side * (H.width(u, zt) * 1.04 + 0.0025), zt - 0.002), 0.0032, 'black', segs=8)
 
 # ======================================================================================================
 # The ships
@@ -472,8 +658,11 @@ def schooner():
     end = Vector((0.9, 0, 0.18)); bowsprit(H, end)
     ft, mt = fore.at(fore.top - 0.15), main.at(main.top - 0.15)
     headsails([(ft, end, Vector((0.42, 0, 0.17)), 0.8), (ft, Vector((0.49, 0, 0.115)), Vector((0.27, 0, 0.14)), 0.78), (mt, ft + Vector((0, 0, -0.02)), None, 0)])
-    for m in (fore, main): shrouds(H, m, m.top - 0.15)
+    for m in (fore, main): shrouds(H, m, m.top - 0.15); deadeyes(H, m, n=2)
+    backstays(H, main, main.top - 0.01, n=1, aft=0.09)
     pennant('flag_main', main.at(main.top)); pennant('flag_fore', fore.at(fore.top), length=0.1)
+    ensign('ensign', (-0.395, 0, 0.594), w=0.04, h=0.026)                  # at the main gaff's peak
+    catheads(H, 0.9, 0.032, reach=0.016)
     deck_gun((0.04, 0, H.deck), ship_len=3)
     return hull, H
 
@@ -496,8 +685,11 @@ def cutter():
     end = Vector((1.0, 0, 0.17)); bowsprit(H, end, 0.96)
     t1, t2 = m.at(0.6), m.at(0.5)
     headsails([(t1, end, Vector((0.48, 0, 0.18)), 0.82), (t2, Vector((0.49, 0, 0.14)), Vector((0.24, 0, 0.17)), 0.84)])
-    shrouds(H, m, 0.6, n=3)
+    shrouds(H, m, 0.6, n=3); deadeyes(H, m, n=3)
+    backstays(H, m, m.top - 0.02, n=1, aft=0.16)
     pennant('flag', m.at(m.top), length=0.12)
+    ensign('ensign', (-0.375, 0, 0.734), w=0.042, h=0.027)                 # at the gaff's peak
+    catheads(H, 0.86, 0.036, reach=0.018)
     deck_gun((-0.13, 0, H.deck), ship_len=2)
     return hull, H
 
@@ -513,15 +705,17 @@ def frigate():
     box('hatch2', (0.32, 0, H.deck + 0.006), (0.04, 0.04, 0.012), lambda c, n: 'port' if n.z > 0.5 else 'wood')
     disc('capstan', (-0.08, 0, H.deck + 0.01), 0.012, 0.02, 'wood', segs=10)
     disc('wheel', (-0.36, 0, H.deck_z(0.1) + 0.02), 0.014, 0.004, 'wood', segs=12)
-    box('boat', (0.18, 0, H.deck + 0.012), (0.09, 0.04, 0.014), lambda c, n: 'inner' if n.z > 0.5 else 'tan')
+    chocks((0.18, 0, H.deck), 0.1, 0.036); boat('boat', (0.18, 0, H.deck + 0.008), 0.1, 0.038, 0.016)
     fore = square_mast(H, 'fore', 0.78, 0.52, 0.12, rake=2)
     main = square_mast(H, 'main', 0.52, 0.59, 0.135, rake=3)
     mizz = square_mast(H, 'mizzen', 0.26, 0.46, 0.09, sails=2, rake=4, r=0.008)
     gaff_rig(mizz, H.deck_z(0.26) + 0.05, mizz.c1 - 0.05, -0.62, (-0.36, 0, mizz.c1 + 0.02), 'spanker')
-    end = Vector((0.82, 0, 0.2)); bowsprit(H, end)
+    end = Vector((0.82, 0, 0.2)); bs = bowsprit(H, end)
     headsails([(fore.at(fore.c2), end, Vector((0.36, 0, 0.21)), 0.7), (fore.at(fore.c1), Vector((0.5, 0, H.top(1) - 0.005)), Vector((0.3, 0, 0.16)), 0.75),
                (main.at(main.c1), fore.at(fore.foot + 0.03), None, 0), (mizz.at(mizz.c1), main.at(main.c1 - 0.1), None, 0)])
-    for m in (fore, main, mizz): shrouds(H, m, m.c1, n=3)
+    for m in (fore, main, mizz): shrouds(H, m, m.c1, n=3); deadeyes(H, m); backstays(H, m, m.c2)
+    spritsail_rig(H, bs, end, 0.045); head(H); catheads(H, 0.94, 0.04); lanterns(H, 1); bulkheads(H)
+    nettings(H, 0.25, 0.85)
     pennant('flag', main.at(main.top), length=0.14)
     rod('ensign_staff', (-0.505, 0, H.top(0)), (-0.53, 0, H.top(0) + 0.07), 0.002, 'spar', segs=6)
     ensign('ensign', (-0.53, 0, H.top(0) + 0.068))
@@ -541,17 +735,19 @@ def line():
     box('hatch2', (0.3, 0, H.deck + 0.006), (0.04, 0.045, 0.012), lambda c, n: 'port' if n.z > 0.5 else 'wood')
     disc('capstan', (-0.1, 0, H.deck + 0.012), 0.014, 0.024, 'wood', segs=10)
     disc('wheel', (-0.34, 0, H.deck_z(0.1) + 0.022), 0.016, 0.004, 'wood', segs=12)
-    box('boat', (0.16, 0, H.deck + 0.014), (0.1, 0.045, 0.016), lambda c, n: 'inner' if n.z > 0.5 else 'tan')
+    chocks((0.16, 0, H.deck), 0.11, 0.04); boat('boat', (0.16, 0, H.deck + 0.008), 0.11, 0.042, 0.018)
     for side in (-1, 1):  # the quarterdeck's rail of gilt
         box(f'qrail_{side}', (-0.36, side * H.width(0.14, H.top(0.14)) * 0.92, H.top(0.14) + 0.004), (0.2, 0.003, 0.004), 'gilt')
     fore = square_mast(H, 'fore', 0.78, 0.5, 0.13, rake=2)
     main = square_mast(H, 'main', 0.52, 0.56, 0.145, rake=3, r=0.011)
     mizz = square_mast(H, 'mizzen', 0.27, 0.45, 0.1, sails=2, rake=4, r=0.0085)
     gaff_rig(mizz, H.deck_z(0.27) + 0.05, mizz.c1 - 0.05, -0.64, (-0.38, 0, mizz.c1 + 0.02), 'spanker')
-    end = Vector((0.78, 0, 0.21)); bowsprit(H, end)
+    end = Vector((0.78, 0, 0.21)); bs = bowsprit(H, end)
     headsails([(fore.at(fore.c2), end, Vector((0.36, 0, 0.22)), 0.7), (fore.at(fore.c1), Vector((0.5, 0, H.top(1) - 0.005)), Vector((0.3, 0, 0.17)), 0.75),
                (main.at(main.c1), fore.at(fore.foot + 0.03), None, 0), (mizz.at(mizz.c1), main.at(main.c1 - 0.1), None, 0)])
-    for m in (fore, main, mizz): shrouds(H, m, m.c1, n=3)
+    for m in (fore, main, mizz): shrouds(H, m, m.c1, n=3); deadeyes(H, m); backstays(H, m, m.c2)
+    spritsail_rig(H, bs, end, 0.05); head(H); catheads(H, 0.95, 0.045); lanterns(H, 3); bulkheads(H)
+    nettings(H, 0.27, 0.84)
     pennant('flag', main.at(main.top), length=0.15)
     pennant('flag_fore', fore.at(fore.top), length=0.1)
     rod('ensign_staff', (-0.505, 0, H.top(0)), (-0.53, 0, H.top(0) + 0.08), 0.002, 'spar', segs=6)
@@ -581,10 +777,11 @@ def merchant():
     fore = square_mast(H, 'fore', 0.7, 0.6, 0.15, rake=1)
     main = square_mast(H, 'main', 0.42, 0.66, 0.165, rake=3, r=0.011)
     gaff_rig(main, H.deck_z(0.3) + 0.05, main.c1 - 0.04, -0.58, (-0.34, 0, main.c1 + 0.03), 'spanker')
-    end = Vector((0.78, 0, 0.21)); bowsprit(H, end, 0.95)
+    end = Vector((0.78, 0, 0.21)); bs = bowsprit(H, end, 0.95)
     headsails([(fore.at(fore.c2), end, Vector((0.38, 0, 0.22)), 0.7), (fore.at(fore.c1), Vector((0.47, 0, H.top(0.97))), Vector((0.32, 0, 0.17)), 0.75),
                (main.at(main.c1), fore.at(fore.foot + 0.03), None, 0)])
-    for m in (fore, main): shrouds(H, m, m.c1, n=3)
+    for m in (fore, main): shrouds(H, m, m.c1, n=3); deadeyes(H, m); backstays(H, m, m.c2)
+    spritsail_rig(H, bs, end, 0.05); head(H, figure='canvas2', rails='tan2'); catheads(H, 0.92, 0.042); lanterns(H, 1); bulkheads(H)
     pennant('flag', main.at(main.top), length=0.12, key='band')
     rod('ensign_staff', (-0.505, 0, H.top(0)), (-0.53, 0, H.top(0) + 0.07), 0.002, 'spar', segs=6)
     ensign('ensign', (-0.53, 0, H.top(0) + 0.068))
@@ -637,6 +834,41 @@ def ironclad():
         for x0, x1 in ((0.25, 0.44), (-0.45, -0.3)):
             u0, u1 = x0 + 0.5, x1 + 0.5
             rod(f'rail_{side}_{x0}', (x0, side * H.width(u0, H.top(u0)) * 0.9, H.top(u0) + 0.012), (x1, side * H.width(u1, H.top(u1)) * 0.9, H.top(u1) + 0.012), 0.0012, 'iron3', segs=4)
+    # Armour: the seams between the iron plates along the casemate's sloped sides.
+    for side in (-1, 1):
+        for f in (0.22, 0.75):
+            y, z = side * (0.075 - 0.024 * f + 0.0004), deck + 0.064 * f
+            rod(f'plate_seam_{side}_{f}', (-0.272, y, z), (0.192, y, z), 0.0007, 'iron3', segs=4)
+        for k in range(7):
+            x = -0.26 + k * 0.073
+            rod(f'plate_butt_{side}_{k}', (x, side * 0.0753, deck + 0.002), (x, side * 0.0514, deck + 0.0625), 0.0006, 'iron3', segs=4)
+    # The funnel's guys, bollards and hatches on the open deck, an anchor at each hawse, and two boats in davits.
+    for k, (dx, dy) in enumerate(((0.06, 0.05), (0.06, -0.05), (-0.06, 0.05), (-0.06, -0.05))):
+        rod(f'funnel_guy_{k}', (fx, 0, deck + 0.064 + 0.11), (fx + dx, dy, deck + 0.065), 0.0007, 'iron3', segs=4)
+    for x in (0.4, 0.3, -0.33, -0.42):
+        for side in (-1, 1):
+            u = x + 0.5
+            y = side * H.width(u, H.top(u)) * 0.72
+            disc(f'bollard_{x}_{side}_a', (x - 0.006, y, deck + 0.006), 0.0045, 0.012, 'iron3', segs=8)
+            disc(f'bollard_{x}_{side}_b', (x + 0.006, y, deck + 0.006), 0.0045, 0.012, 'iron3', segs=8)
+    box('hatch_fwd', (0.27, 0, deck + 0.004), (0.035, 0.03, 0.008), lambda c, n: 'port' if n.z > 0.5 else 'iron3')
+    box('hatch_aft', (-0.36, 0, deck + 0.004), (0.03, 0.03, 0.008), lambda c, n: 'port' if n.z > 0.5 else 'iron3')
+    for side in (-1, 1):
+        u = 0.93
+        y = H.width(u, H.top(u))
+        rod(f'hawse_chain_{side}', (u - 0.5, side * y * 0.6, deck + 0.002), (u - 0.5 - 0.05, side * 0.012, deck + 0.002), 0.0018, 'iron3', segs=4)
+        anchor(f'anchor_{side}', (u - 0.5, side * (y + 0.004), H.top(u) - 0.002), side, 0.03, stock_key='iron3')
+    for side in (-1, 1):
+        x = -0.36
+        u = x + 0.5
+        y = side * (H.width(u, H.top(u)) + 0.02)
+        boat(f'davit_boat_{side}', (x, y, H.top(u) + 0.012), 0.09, 0.03, 0.013, key='tan2')
+        for dx in (-0.034, 0.034):
+            yd = side * H.width(u + dx, H.top(u + dx)) * 0.96
+            a, b = Vector((x + dx, yd, H.top(u + dx))), Vector((x + dx, yd, H.top(u + dx) + 0.05))
+            rod(f'davit_{side}_{dx}', a, b, 0.0016, 'iron3', segs=5)
+            rod(f'davit_arm_{side}_{dx}', b, Vector((x + dx * 0.9, y, b.z + 0.004)), 0.0016, 'iron3', segs=5)
+            rod(f'davit_fall_{side}_{dx}', Vector((x + dx * 0.9, y, b.z + 0.004)), Vector((x + dx * 0.9, y, H.top(u) + 0.025)), 0.0006, 'rope', segs=4)
     deck_gun((0.115, 0, deck + 0.065), turret=True)
     return hull, H
 
