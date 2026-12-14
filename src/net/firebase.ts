@@ -73,9 +73,14 @@ class FirebaseSession implements Session {
       cb(m as Msg);
     });
     this.unsub.push(() => off(log));
+    // Presence: the server clears it if this browser drops off, and the database reconnects by itself, so it must be
+    // written again every time the link comes back. Written only once, a short blip (a phone locking, the wifi
+    // hiccuping) left the other captain seeing this one as gone for good while both played on.
     const mine = this.at(`presence/${this.me}`);
-    void set(mine, true);
-    void onDisconnect(mine).remove();
+    this.unsub.push(onValue(ref(db, '.info/connected'), (s) => {
+      if (s.val() !== true) return;
+      void onDisconnect(mine).remove().then(() => set(mine, true));
+    }));
     this.unsub.push(() => void remove(mine));
     if (onPresence) this.unsub.push(onValue(this.at(`presence/${1 - this.me}`), (s) => onPresence(s.exists())));
   }

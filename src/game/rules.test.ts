@@ -90,10 +90,11 @@ describe('resolution', () => {
     expect(sailReach(ships, 0, 1)).toBe(0);
     expect(turnShip(ships, 0)).toBe(false);
   });
-  it('a damaged ship leaves debris, and after two hits turns only at an extra point', () => {
+  it('a damaged ship leaves no trace, and after two hits turns only at an extra point', () => {
     const ships = [mk(0, 'frigate', 4, 3, 3, 'h')];
     ships[0].hits[0] = true;
-    expect(sailShip(ships, 0, 1, 1)).toEqual([[3, 3]]);
+    expect(sailShip(ships, 0, 1, 1)).toEqual([]);
+    expect(ships[0].x).toBe(4);
     expect(turnCost(ships[0], 'right')).toBe(1);
     expect(turnShip(ships, 0)).toBe(true);
     ships[0].hits[1] = true;
@@ -122,7 +123,8 @@ describe('headings', () => {
     expect(sailShip(west, 0, 1, 1)).toEqual([]);
     expect(west[0].x).toBe(2);
     west[0].hits[3] = true; // her stern section, at the high end because she faces west
-    expect(sailShip(west, 0, 1, 1)).toEqual([[5, 3]]);
+    expect(sailShip(west, 0, 1, 1)).toEqual([]);
+    expect(west[0].x).toBe(1);
   });
   it('turns to port and starboard about the middle, and four the same way come full circle', () => {
     const s = [mk(0, 'line', 5, 5, 8, 'h')];
@@ -224,7 +226,7 @@ describe('protocol', () => {
     expect(a.pub).toEqual(b.pub);
   });
   it('scans, fog and purchases', async () => {
-    const { a, b } = await duel();
+    const { bus, a, b } = await duel();
     expect(a.scan(1, 7, 'cutter')).toBe(false); // part of the patch would fall off the chart
     expect(a.scan(7, 14, 'cutter')).toBe(false);
     expect(a.pub.ap).toBe(3);
@@ -238,9 +240,58 @@ describe('protocol', () => {
     expect(b.winds()).toBe(true);
     expect(b.pub.ap).toBe(3);
     expect(b.winds()).toBe(false);
+    // Where the fog lies is b's alone: nothing public says so.
+    expect(JSON.stringify(a.pub)).not.toMatch(/fog/);
+    expect(b.fogs).toEqual([{ x: 7, y: 7, until: 3 }]);
+    expect(a.fogs).toEqual([]);
     b.endTurn();
     a.scan(7, 7, 'cutter');
-    expect(a.foeSide.scans[1].count).toBe(-1);
+    // The new reading replaces the old one of the same waters.
+    expect(a.foeSide.scans.length).toBe(1);
+    expect(a.foeSide.scans[0].count).toBe(-1);
+    a.scan(13, 13, 'cutter');
+    expect(a.foeSide.scans.length).toBe(2);
+    a.resign();
+    expect(await verify(bus.log, 1, 'classic', 7)).toBeNull();
+    // Fog claimed where none lay is caught.
+    const i = bus.log.findIndex((m) => m.t === 'scanResult' && m.by === 1);
+    const forged: Msg[] = bus.log.map((m, k) => (k === i ? { ...m, count: -1 } as Msg : m));
+    expect(await verify(forged, 1, 'classic', 7)).toMatch(/fog/);
+    // And a fog bank laid without disclosing where is caught too.
+    const reveal = bus.log.find((m) => m.t === 'reveal' && m.by === 1)!;
+    const hidden: Msg[] = bus.log.map((m) => (m === reveal && m.t === 'reveal' ? { ...m, acts: m.acts.filter((q) => q.k !== 'fog') } : m));
+    expect(await verify(hidden, 1, 'classic', 7)).toMatch(/fog/);
+  });
+  it('soundings count the ship squares on the line, and a false count is caught', async () => {
+    const { bus, a, b } = await duel();
+    for (const c of [a, b]) c.pub.sides[0].cmd = 'spymaster';
+    for (let guard = 0; guard < 40 && !(a.myTurn && a.canSound()); guard++) (a.myTurn ? a : b).endTurn();
+    expect(a.sound('row', 5)).toBe(true); // b's line lies on row 5: five squares
+    expect(a.foeSide.soundings!.slice(-1)[0].count).toBe(5);
+    a.endTurn(); b.endTurn();
+    expect(a.sound('col', 5)).toBe(a.canSound());
+    a.resign();
+    expect(await verify(bus.log, 1, 'classic', 7)).toBeNull();
+    const forged: Msg[] = bus.log.map((m) => (m.t === 'soundResult' ? { ...m, count: 1 } : m));
+    expect(await verify(forged, 1, 'classic', 7)).toMatch(/sounding/);
+  });
+  it('treasure brought under a ship is taken at once, and a claim from afar is caught', async () => {
+    const { bus, a, b } = await duel();
+    // As if the tide had carried a's gold under her cutter (both captains see the same tide).
+    for (const c of [a, b]) c.pub.treasures.push({ side: 0, x: 1, y: 8, value: 40, kind: 'gold' });
+    const was = a.side.doubloons;
+    (a.myTurn ? a : b).endTurn();
+    expect(a.side.doubloons).toBe(was + 40);
+    expect(a.pub.treasures.some((t) => t.side === 0 && t.x === 1 && t.y === 8)).toBe(false);
+    expect(a.side.spotted.slice(-1)[0]).toMatchObject({ x: 1, y: 8 });
+    expect(a.pub).toEqual(b.pub);
+    expect(bus.log.filter((m) => m.t === 'claim').length).toBe(1);
+    // A claim where no ship of hers lies is caught when the logs are checked.
+    a.resign();
+    const at = bus.log.findIndex((m) => m.t === 'drop' && m.by === 0);
+    const d = bus.log[at] as Msg & { t: 'drop' };
+    const forged: Msg[] = [...bus.log.slice(0, at + 1), { t: 'claim', x: d.x, y: d.y, by: 0 } as Msg, ...bus.log.slice(at + 1).filter((m) => m.t !== 'claim')];
+    expect(await verify(forged, 0, 'classic', 7)).toMatch(/claimed from afar/);
   });
   it('collecting treasure pays and gives the ship away', async () => {
     const { a } = await duel();

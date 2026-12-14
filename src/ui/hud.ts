@@ -1,5 +1,5 @@
 // Oak-and-brass HUD drawn with DOM + SVG over the 3D canvas.
-import { CMDS, CMD_USES, Client, Cmd, TIDE, GALE_EVERY, MAEL_WARN, SEASON, SPY, krakenSeals, maelstromIn, mayBuy, price, roleOf, shipDanger } from '../game/engine';
+import { CMDS, CMD_USES, Client, Cmd, TIDE, GALE_EVERY, SEASON, SPY, krakenSeals, maelstromIn, mayBuy, price, roleOf } from '../game/engine';
 import { CMD_INFO } from './commanders';
 import { CVD_OFFERED, colourBlind } from './palette';
 import { CursorStyle, applyCursors } from './cursors';
@@ -71,7 +71,7 @@ const CMD_CARDS: Record<string, { name: string; ap: number; text: string }> = {
   bindSooner: { name: 'Hasten the Tide', ap: 0, text: "The maelstrom's next ring comes a round sooner." },
   squall: { name: 'Squall', ap: 1, text: 'The enemy fleet is driven a square by the wind: a ship that cannot move is dashed and takes a hit. Their next glass on your waters sees only spray.' },
   gale: { name: 'Call the Wind', ap: 1, text: 'Choose which way the wind blows this round.' },
-  sound: { name: 'Soundings', ap: 0, text: 'Click a square of enemy water: you learn whether any ship lies on its row (press R for its column).' },
+  sound: { name: 'Soundings', ap: 0, text: 'Click a square of enemy water: you learn how many squares of its row hold a ship (press R for its column).' },
   double: { name: 'Double-Shotted', ap: 2, text: 'Fire at a square; if it hits, the ball flies on and strikes the next square too.' },
   kraken: { name: 'Summon the Kraken', ap: 3, text: TOOL_HELP.kraken.text },
   pact: { name: 'Blood Pact', ap: 1, text: TOOL_HELP.pact.text },
@@ -220,7 +220,6 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       <div class="logPanel card" id="logPanel" hidden><h2>Captain's log</h2><ol></ol><p class="meta">Newest first. Press L to open or close.</p></div>
       <div class="shopTip" id="shopTip" role="tooltip" hidden></div>
       <div class="shipMenu" id="shipMenu" hidden><button type="button"></button></div>
-      <p class="maelWarn" id="maelWarn" role="status" hidden></p>
       <div class="helmBar" id="helmBar" hidden role="toolbar" aria-label="Orders for this ship"></div>
       <button type="button" class="undoBtn" id="undoBtn" hidden title="Take back your last move (Ctrl+Z)">↶ <span>Undo move</span></button>
       <form class="compose card" id="compose" hidden>
@@ -783,13 +782,6 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     bar.hidden = false;
   }
   private helmKey = '';
-  /** The standing maelstrom warning (red while a ship is already in drowned water), or none. */
-  maelWarn(text: string | null, urgent = false) {
-    const w = this.q<HTMLElement>('#maelWarn');
-    if (w.textContent !== (text ?? '')) w.textContent = text ?? '';
-    w.hidden = !text;
-    w.classList.toggle('urgent', urgent);
-  }
   /** The button that takes back the last move, shown while it can. */
   undoButton(show: boolean, undo?: () => void) {
     const b = this.q<HTMLButtonElement>('#undoBtn');
@@ -887,10 +879,9 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       const f = FLEETS[role].find((q) => q.kind === s.kind)!;
       const pips = s.hits.map((h, i) => `<i class="${s.floods?.[i] ? 'flood' : h ? 'hit' : ''}"></i>`).join('');
       const hurt = s.hits.filter(Boolean).length, holed = (s.floods || []).filter(Boolean).length;
-      const danger = shipDanger(p, s);
-      const state = s.sunk ? 'Sunk' : danger === 'drowned' ? 'In the maelstrom: the current will drive her in' : danger === 'doomed' ? 'On the next ring to go under' : s.chained ? 'Pinned by chain shot' : holed ? `${hurt} hit · ${holed} holed` : hurt ? `${hurt} of ${s.len} sections hit` : 'Undamaged';
+      const state = s.sunk ? 'Sunk' : s.chained ? 'Pinned by chain shot' : holed ? `${hurt} hit · ${holed} holed` : hurt ? `${hurt} of ${s.len} sections hit` : 'Undamaged';
       const trait = TRAIT_HELP[f.trait] ?? f.trait;
-      return `<li class="${s.sunk ? 'sunk' : ''}${s.chained ? ' pinned' : ''}${danger ? ' ' + danger : ''}" data-cls="${esc(s.cls)}" data-state="${esc(state)}" data-trait="${esc(f.trait + ': ' + trait)}"><span class="pips">${pips}</span></li>`;
+      return `<li class="${s.sunk ? 'sunk' : ''}${s.chained ? ' pinned' : ''}" data-cls="${esc(s.cls)}" data-state="${esc(state)}" data-trait="${esc(f.trait + ': ' + trait)}"><span class="pips">${pips}</span></li>`;
     }).join('');
 
     const belt: string[] = [];
@@ -933,7 +924,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
         tool('squall', 'Squall', 1, c.canSquall(), `Click the side of the enemy chart the wind should drive their fleet towards: every ship moves a square, and a ship that cannot is dashed and takes a hit. Their next glass on your waters sees only spray. ${usesLeft('stormcaller')} of ${CMD_USES.stormcaller} left.`, usesLeft('stormcaller') <= 0 ? 'All three squalls are spent.' : '');
         tool('gale', 'Call the Wind', 1, c.canGale(), 'Click the side of your chart the wind should blow towards this round.', p.round - (me.galeAt ?? -99) < GALE_EVERY ? again(me.galeAt, GALE_EVERY) : '');
       }
-      if (me.cmd === 'spymaster') tool('sound', 'Soundings', 0, c.canSound(), 'Click a square of enemy water: you learn whether any ship lies on its row (press R for its column).', p.round < SPY.from ? `From round ${SPY.from}.` : p.round - (me.soundAt ?? -99) < SPY.every ? again(me.soundAt, SPY.every) : '');
+      if (me.cmd === 'spymaster') tool('sound', 'Soundings', 0, c.canSound(), 'Click a square of enemy water: you learn how many squares of its row hold a ship (press R for its column).', p.round < SPY.from ? `From round ${SPY.from}.` : p.round - (me.soundAt ?? -99) < SPY.every ? again(me.soundAt, SPY.every) : '');
       if (me.cmd === 'gunmaster') tool('double', 'Double-Shotted', 2, c.canDouble(), `Fire at a square; if it hits, the ball flies on and strikes the next square too (press R to turn which way). ${usesLeft('gunmaster')} of ${CMD_USES.gunmaster} left.`, usesLeft('gunmaster') <= 0 ? 'All three charges are spent.' : '');
       if (!p.pacts?.[c.me] && me.cmd !== 'deepspeaker' && c.ships.some((s) => !s.sunk && s.hits.some(Boolean) && s.kind !== 'merchant')) tool('pact', 'Blood Pact', 1, c.canPact(), TOOL_HELP.pact.text, c.ships.filter((s) => !s.sunk).length <= 1 ? 'Your last ship cannot be given up.' : '');
       if (role !== 'classic' && !p.power[c.me]) tool('power', CAPTAINS[role].power, 1, c.canPower(), `Your captain's power. ${CAPTAINS[role].powerText}`);
@@ -1001,7 +992,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     const g = this.q<HTMLElement>('#mael'), left = maelstromIn(p);
     g.hidden = p.mode === 'convoy' || p.phase !== 'battle';
     if (!g.hidden) {
-      g.classList.toggle('soon', left !== null && left <= MAEL_WARN); g.classList.toggle('spent', left === null);
+      g.classList.toggle('soon', left === 1); g.classList.toggle('spent', left === null);
       g.querySelector('b')!.textContent = left === null ? '—' : String(left);
       g.querySelector('small')!.innerHTML = left === null ? 'spent' : left === 1 ? 'next<br>round' : 'rounds';
       g.classList.toggle('two', left === 1);

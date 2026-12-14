@@ -17,7 +17,7 @@ export const CMD_INFO: Record<Cmd, CmdInfo> = {
   },
   spymaster: {
     name: 'The Spymaster', motto: 'Count the masts before you count the guns.', glyph: '◉',
-    power: 'Soundings (free, every six rounds from round 4): learn whether any enemy ship lies on a row or column.',
+    power: 'Soundings (free, every six rounds from round 4): learn how many squares of a row or column hold an enemy ship.',
     drawback: 'Starts with no doubloons, and pays 10 more for every spyglass and Long Glass.',
   },
   gunmaster: {

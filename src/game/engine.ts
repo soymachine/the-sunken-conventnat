@@ -5,7 +5,7 @@ import { Order, pickOrder } from './orders';
 import { ITEMS, Item, MAX_ITEMS, START_DOUBLOONS } from './powerups';
 import {
   headingOf, useBoard, AP_PER_TURN, CellResult, Dir, KRAKEN_SEALS, Kind, MAELSTROM_MAX_RING, MAELSTROM_ROUND, N, Revealed, Rnd, Role, Ship, XY, attackCells, countScan, inBoard, inKraken, inZone, legalPlacement, peekFits, safe, peekShips, randomFleet, zoneFits,
-  repairShip, maelstromPush, resolveAttack, driftFleet, sailReach, sailShip, shipAt, shipCells, turnShip, canTurnShip, turnCost, Way,
+  repairShip, maelstromPush, resolveAttack, driftFleet, sailReach, sailShip, shipAt, shipCells, turnShip, canTurnShip, turnCost, Way, soundCount, ZONE,
 } from './rules';
 
 /** Blitz is the classic battle on a smaller chart with a smaller fleet and a short clock. */
@@ -34,7 +34,9 @@ export const TIDE = { from: 14, ap: 0 };
 export const CMD_USES: Record<Cmd, number> = { tidewarden: 2, stormcaller: 3, spymaster: 99, gunmaster: 3, deepspeaker: 99 };
 export type Placement = Pick<Ship, 'id' | 'x' | 'y' | 'dir' | 'rev'>;
 /** Private record of a captain's hidden moves, revealed after the battle for verification. */
-export type Act = { k: 'sail'; id: number; delta: 1 | -1; steps: number } | { k: 'turn'; id: number; way: Way } | { k: 'repair'; id: number; idx: number } | { k: 'undo' };
+export type Act = { k: 'sail'; id: number; delta: 1 | -1; steps: number } | { k: 'turn'; id: number; way: Way } | { k: 'repair'; id: number; idx: number } | { k: 'undo' }
+  /** Where my fog bank lies: kept from the enemy, disclosed only when the logs are checked. */
+  | { k: 'fog'; x: number; y: number };
 
 export type Body =
   | { t: 'ready'; hash: string; name: string; cmd?: Cmd }
@@ -62,7 +64,10 @@ export type Body =
   | { t: 'current'; dir: number }
   | { t: 'peekResult'; x: number; y: number; ships: Revealed[]; fog: boolean }
   | { t: 'buy'; item: Item }
-  | { t: 'fog'; x: number; y: number }
+  /** A fog bank laid over the captain's own waters. Where it lies is theirs alone (an Act); older clients sent x, y. */
+  | { t: 'fog'; x?: number; y?: number }
+  /** A treasure the tide (or a squall, or a current) carried under one of the captain's own ships: taken at once. */
+  | { t: 'claim'; x: number; y: number }
   | { t: 'repair' }
   | { t: 'winds' }
   | { t: 'order'; text: string; reward: number }
@@ -86,7 +91,6 @@ export interface SidePub {
   scans: { x: number; y: number; count: number; round: number }[];
   /** What this captain's Long Glass showed: a 2×2 patch of the enemy chart, seen for the rest of the turn. */
   peeks?: { x: number; y: number; ships: Revealed[]; fog: boolean; round: number }[];
-  fogs: { x: number; y: number; until: number }[];
   /** Rows in which the laden merchantman was seen running under full sail. */
   wakes: { y: number; round: number }[];
   doubloons: number;
@@ -174,17 +178,6 @@ export const krakenSeals = (s: SidePub) => (s.cmd === 'deepspeaker' ? DEEP.seals
 export const price = (s: SidePub, it: Item) => ITEMS[it].price + (s.cmd === 'spymaster' && (it === 'spyglass' || it === 'longglass') ? 10 : 0);
 /** Items a commander forswears: no glasses for the Gunmaster, no currents for the Tidewarden. */
 export const mayBuy = (s: SidePub, it: Item) => !(s.cmd === 'gunmaster' && it === 'longglass') && !(s.cmd === 'tidewarden' && it === 'current') && !(s.cmd === 'stormcaller' && it === 'winds');
-/** How long before the next ring goes under the maelstrom's coming counts as a danger to ships lying on it. */
-export const MAEL_WARN = 2;
-/** What the maelstrom has in store for a ship: 'drowned', she lies in swallowed water and its current drives her in
- *  as her captain's turn ends; 'doomed', she lies on the ring that goes under within MAEL_WARN rounds. */
-export function shipDanger(p: Pub, s: Ship): 'drowned' | 'doomed' | null {
-  if (s.sunk || p.mode === 'convoy' || p.phase !== 'battle') return null;
-  const cs = shipCells(s);
-  if (p.ring > 0 && cs.some(([x, y]) => !safe(p.ring, x, y))) return 'drowned';
-  const left = maelstromIn(p);
-  return left !== null && left <= MAEL_WARN && cs.some(([x, y]) => !safe(p.ring + 1, x, y)) ? 'doomed' : null;
-}
 /** Water the maelstrom has not yet swallowed: the only place worth a shot. */
 export const afloat = (p: Pub, x: number, y: number) => inBoard(x, y) && safe(p.ring, x, y);
 export const roleOf = (p: Pub, who: 0 | 1): Role => (p.admiral === null ? 'classic' : p.admiral === who ? 'admiral' : 'corsair');
@@ -194,7 +187,7 @@ export const attackCost = (src: AttackSrc) => COST[src];
 
 export function newPub(seed: number, mode: Mode = 'classic'): Pub {
   useBoard(mode === 'blitz');
-  const side = (): SidePub => ({ name: '', ready: false, hash: '', shots: [], debris: [], sunk: [], spotted: [], scans: [], fogs: [], wakes: [], doubloons: START_DOUBLOONS, seals: 0, items: [] });
+  const side = (): SidePub => ({ name: '', ready: false, hash: '', shots: [], debris: [], sunk: [], spotted: [], scans: [], wakes: [], doubloons: START_DOUBLOONS, seals: 0, items: [] });
   return { phase: 'placement', current: 0, ap: AP_PER_TURN, round: 1, winner: null, pending: false, windsUsed: false, rng: seed >>> 0 || 1, sides: [side(), side()], treasures: [],
     mode, admiral: mode === 'convoy' ? ((((seed >>> 0) >> 3) & 1) as 0 | 1) : null, cargo: CRATES, power: [false, false], ring: 0, wind: ((seed >>> 0) >> 5) & 3, pacts: [false, false] };
 }
@@ -246,6 +239,14 @@ function strike(p: Pub) {
   p.strike = cells;
   p.pending = true;
   k.left--;
+}
+
+/** A captain takes treasure `i` from under one of their ships: it pays out, and the square is seen. */
+function takeTreasure(p: Pub, side: 0 | 1, i: number) {
+  const t = p.treasures[i], mine = p.sides[side];
+  if (t.kind === 'seal') mine.seals++; else mine.doubloons += t.value;
+  p.treasures.splice(i, 1);
+  mine.spotted.push({ x: t.x, y: t.y, round: p.round });
 }
 
 /** The tide carries treasure and seals one cell, all the same way. */
@@ -326,6 +327,12 @@ export function reduce(p: Pub, m: Msg): boolean {
     return true;
   }
 
+  if (m.t === 'claim') {
+    const i = p.treasures.findIndex((t) => t.side === m.by && t.x === m.x && t.y === m.y);
+    if (i < 0) return false;
+    takeTreasure(p, m.by, i);
+    return true;
+  }
   if (m.t === 'soundResult') {
     if (!p.pending || m.by === p.current) return false;
     p.pending = false;
@@ -336,7 +343,8 @@ export function reduce(p: Pub, m: Msg): boolean {
     if (!p.pending || m.by === p.current) return false;
     p.pending = false;
     if (m.t === 'powerResult') { p.reckon = { col: m.col, round: p.round }; return true; }
-    if (m.t === 'scanResult') { mine.scans.push({ x: m.x, y: m.y, count: m.count, round: p.round }); mine.veil = false; return true; }
+    // A new reading replaces any older one of the same waters: only the latest number stays on the chart.
+    if (m.t === 'scanResult') { mine.scans = mine.scans.filter((s) => Math.abs(s.x - m.x) > 2 * ZONE || Math.abs(s.y - m.y) > 2 * ZONE); mine.scans.push({ x: m.x, y: m.y, count: m.count, round: p.round }); mine.veil = false; return true; }
     // The answer belongs to the captain who looked (the one whose turn it is).
     if (m.t === 'peekResult') { mine.veil = false; (p.sides[p.current].peeks ??= []).push({ x: m.x, y: m.y, ships: m.ships || [], fog: !!m.fog, round: p.round }); return true; }
     applyResults(p, m.by, m.results || [], true);
@@ -429,11 +437,7 @@ export function reduce(p: Pub, m: Msg): boolean {
       }
       if (m.treasure) {
         const [x, y] = m.treasure, i = p.treasures.findIndex((t) => t.side === m.by && t.x === x && t.y === y);
-        if (i >= 0) {
-          if (p.treasures[i].kind === 'seal') mine.seals++; else mine.doubloons += p.treasures[i].value;
-          p.treasures.splice(i, 1);
-          mine.spotted.push({ x, y, round: p.round });
-        }
+        if (i >= 0) takeTreasure(p, m.by, i);
       }
       if (m.wake !== undefined) mine.wakes.push({ y: m.wake, round: p.round });
       if (m.home && p.admiral === m.by && p.cargo > 0) { p.phase = 'over'; p.winner = m.by; p.reason = 'home'; }
@@ -448,7 +452,6 @@ export function reduce(p: Pub, m: Msg): boolean {
     }
     case 'fog':
       if (!spend(ITEMS.fog.ap, 'fog')) return false;
-      mine.fogs.push({ x: m.x, y: m.y, until: p.round + 2 });
       return true;
     case 'repair':
       return spend(ITEMS.shipwright.ap, 'shipwright');
@@ -479,7 +482,7 @@ export function reduce(p: Pub, m: Msg): boolean {
         // The wind veers each round; one round in five is a flat calm (-1), when no ship gains or loses by it.
         const r = rand(p);
         p.wind = r < 0.2 ? -1 : Math.min(3, Math.floor((r - 0.2) / 0.8 * 4));
-        for (const s of p.sides) { s.fogs = s.fogs.filter((f) => f.until >= p.round); s.wakes = s.wakes.filter((w) => p.round - w.round <= 2); }
+        for (const s of p.sides) { s.wakes = s.wakes.filter((w) => p.round - w.round <= 2); }
         if (p.mode === 'convoy' && p.round > SEASON) { p.phase = 'over'; p.winner = (1 - p.admiral!) as 0 | 1; p.reason = 'season'; return true; }
         if (p.round % 3 === 1) { spawnTreasure(p, 0); spawnTreasure(p, 1); }
         if (p.round % 4 === 2) { spawnTreasure(p, 0, 'seal'); spawnTreasure(p, 1, 'seal'); }
@@ -646,7 +649,7 @@ export class Client {
     }
     if (m.t === 'peek' && theirs) {
       const cells: XY[] = [[m.x, m.y], [m.x + 1, m.y], [m.x, m.y + 1], [m.x + 1, m.y + 1]];
-      const fog = this.side.fogs.some((f) => cells.some(([a, b]) => inZone(f.x, f.y, a, b))) || !!this.side.veil;
+      const fog = this.fogs.some((f) => cells.some(([a, b]) => inZone(f.x, f.y, a, b))) || !!this.side.veil;
       this.send({ t: 'peekResult', x: m.x, y: m.y, ships: fog ? [] : peekShips(this.ships, m.x, m.y), fog });
     }
     if (m.t === 'squall' && theirs) {
@@ -666,11 +669,10 @@ export class Client {
     }
     if (m.t === 'sound' && theirs) {
       // A sounding tells only whether any ship lies on the line (1) or none does (0).
-      const any = this.ships.some((s) => !s.sunk && shipCells(s).some(([x, y]) => (m.axis === 'row' ? y : x) === m.i));
-      this.send({ t: 'soundResult', axis: m.axis, i: m.i, count: any ? 1 : 0 });
+      this.send({ t: 'soundResult', axis: m.axis, i: m.i, count: soundCount(this.ships, m.axis, m.i) });
     }
     if (m.t === 'scan' && theirs) {
-      const fogged = this.side.fogs.some((f) => inZone(f.x, f.y, m.x, m.y)) || !!this.side.veil;
+      const fogged = this.fogs.some((f) => inZone(f.x, f.y, m.x, m.y)) || !!this.side.veil;
       this.send({ t: 'scanResult', x: m.x, y: m.y, count: fogged ? -1 : countScan(this.ships, m.x, m.y) });
     }
     if (m.t === 'result' && theirs && this.order) {
@@ -692,6 +694,12 @@ export class Client {
       if (this.order.id === 'unscathed' && !this.hurt && ++this.order.n >= 2) this.fulfil();
       else if (p.round > this.order.deadline) { this.onNote(`Orders lapsed: ${this.order.text}`); this.newOrder(this.order); }
       this.hurt = false;
+    }
+    // Treasure that came to lie under one of my ships (carried by the tide, or my ship by a squall) is taken at once.
+    // Not while a message of mine is still on its way: a move may already be taking it.
+    if (p.phase === 'battle' && this.inFlight === 0) {
+      const t = p.treasures.find((q) => q.side === this.me && this.ships.some((s) => !s.sunk && shipCells(s).some(([a, b]) => a === q.x && b === q.y)));
+      if (t) this.send({ t: 'claim', x: t.x, y: t.y });
     }
     if (p.phase === 'over' && !this.revealed) {
       this.revealed = true;
@@ -831,9 +839,15 @@ export class Client {
 
   fog(x: number, y: number): boolean {
     if (!inBoard(x, y) || !this.can(ITEMS.fog.ap) || !this.has('fog')) return false;
-    this.send({ t: 'fog', x, y });
+    this.fogBanks.push({ x, y, until: this.pub.round + 2 });
+    this.acts.push({ k: 'fog', x, y });
+    this.send({ t: 'fog' });
     return true;
   }
+  /** My fog banks: where they lie is mine alone. */
+  private fogBanks: { x: number; y: number; until: number }[] = [];
+  /** My fog banks that still stand. */
+  get fogs() { return this.fogBanks.filter((f) => f.until >= this.pub.round); }
 
   repair(x: number, y: number): boolean {
     if (!this.can(ITEMS.shipwright.ap) || !this.has('shipwright')) return false;
