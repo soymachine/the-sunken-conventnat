@@ -6,8 +6,8 @@ export interface CmdInfo { name: string; motto: string; power: string; passive?:
 export const CMD_INFO: Record<Cmd, CmdInfo> = {
   tidewarden: {
     name: 'The Tidewarden', motto: 'The sea keeps my time, not yours.', glyph: '≋',
-    power: 'Bind the Tide (free, twice, from round 14): the maelstrom\'s next ring comes two rounds later, or one sooner.',
-    drawback: 'May not buy a Sea Current.',
+    power: 'Nothing to learn: every card and item is open to you.',
+    drawback: 'No power of your own to turn the battle.',
   },
   stormcaller: {
     name: 'The Stormcaller', motto: 'Every sail on this sea answers to me.', glyph: '꩜',

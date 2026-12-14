@@ -873,7 +873,7 @@ export class SeaScene {
       }
       // Floating treasure sits in the water like a small hull.
       for (const tr of this.last?.pub.treasures ?? []) {
-        if ((tr.side === this.last!.me) !== (side === 'own')) continue;
+        if (tr.side !== this.last!.me || side !== 'own') continue;
         list.push({ x: tr.x + 0.5, y: tr.y + 0.5, dir: 0, half: 0.38, beam: 0.38, speed: 0 });
       }
       this.seas[side].setHulls(list);
@@ -1197,8 +1197,9 @@ export class SeaScene {
     }
     this.syncGhosts(v.ghosts || []);
     for (const t of v.pub.treasures) {
-      // The enemy's flotsam is only a clue to where their ships will go: draw it smaller and duller.
-      const theirs = t.side !== v.me;
+      // Treasure is each captain's own business: the enemy's is never drawn.
+      if (t.side !== v.me) continue;
+      const theirs = false;
       const at = cellCenter({ side: theirs ? 'enemy' : 'own', x: t.x, y: t.y });
       const g = new THREE.Group(), inner = treasureModel(t.kind, theirs);
       g.add(inner);

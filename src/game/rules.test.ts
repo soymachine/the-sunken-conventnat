@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { botAct, driveBot } from './bot';
-import { Client, Msg, maelstromIn } from './engine';
+import { Client, Msg, maelstromIn, mayBuy } from './engine';
 import { verify } from './verify';
 import { FLEET, FLEETS, N, Ship, attackCells, becalmed, countScan, driftFleet, fits, flooded, randomFleet, repairShip, maelstromPush, resolveAttack, safe, sailMax, sailReach, sailShip, shipCells, turnCost, turnShip } from './rules';
 import { Bus } from '../net/session';
@@ -262,6 +262,14 @@ describe('protocol', () => {
     const hidden: Msg[] = bus.log.map((m) => (m === reveal && m.t === 'reveal' ? { ...m, acts: m.acts.filter((q) => q.k !== 'fog') } : m));
     expect(await verify(hidden, 1, 'classic', 7)).toMatch(/fog/);
   });
+  it('the Tidewarden is a plain commander: no binding of the tide, and every item open', async () => {
+    const { a, b } = await duel();
+    for (const c of [a, b]) c.pub.sides[0].cmd = 'tidewarden';
+    a.pub.round = b.pub.round = 15;
+    expect(a.canBind()).toBe(false);
+    expect(a.bind(true)).toBe(false);
+    expect(mayBuy(a.side, 'current')).toBe(true);
+  });
   it('soundings count the ship squares on the line, and a false count is caught', async () => {
     const { bus, a, b } = await duel();
     for (const c of [a, b]) c.pub.sides[0].cmd = 'spymaster';
@@ -283,7 +291,7 @@ describe('protocol', () => {
     (a.myTurn ? a : b).endTurn();
     expect(a.side.doubloons).toBe(was + 40);
     expect(a.pub.treasures.some((t) => t.side === 0 && t.x === 1 && t.y === 8)).toBe(false);
-    expect(a.side.spotted.slice(-1)[0]).toMatchObject({ x: 1, y: 8 });
+    expect(a.side.spotted).toEqual([]); // the other captain learns nothing of it
     expect(a.pub).toEqual(b.pub);
     expect(bus.log.filter((m) => m.t === 'claim').length).toBe(1);
     // A claim where no ship of hers lies is caught when the logs are checked.
@@ -293,12 +301,12 @@ describe('protocol', () => {
     const forged: Msg[] = [...bus.log.slice(0, at + 1), { t: 'claim', x: d.x, y: d.y, by: 0 } as Msg, ...bus.log.slice(at + 1).filter((m) => m.t !== 'claim')];
     expect(await verify(forged, 0, 'classic', 7)).toMatch(/claimed from afar/);
   });
-  it('collecting treasure pays and gives the ship away', async () => {
+  it('collecting treasure pays, and the other captain learns nothing', async () => {
     const { a } = await duel();
     a.pub.treasures.push({ side: 0, x: 5, y: 0, value: 40, kind: 'gold' });
     expect(a.sail(0, 1)).toBe(true);
     expect(a.side.doubloons).toBe(70);
-    expect(a.side.spotted).toEqual([{ x: 5, y: 0, round: 1 }]);
+    expect(a.side.spotted).toEqual([]);
   });
   it('the shipwright repairs a section', async () => {
     const { a, b } = await duel();
