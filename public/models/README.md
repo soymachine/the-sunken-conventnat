@@ -94,3 +94,19 @@ notes above about preparing them, are in git history (before 0.53.0). A before-a
   little forward so the gun clears the funnel when trained aft.
 
 A sheet of the six guns up close is in `docs/blender/canones_revisados.png`.
+
+## Detail and consistency pass (0.55.0)
+
+- The painted strakes, wales and gun-port rows follow the sheer (`Hull.sheer`) and run unbroken from stem to stern;
+  the bulwark raised over the poop and forecastle takes the top strake's colour. Before, they stepped up where the
+  castles rose (most visible on the merchantman and the Ship of the Line).
+- Wooden ships: a beakhead with figurehead and head rails (three-masters), catheads with anchors, deadeyes in the
+  chains, topmast backstays, a spritsail yard with dolphin striker and martingale, a breastwork with doors at the poop
+  and forecastle, stern lanterns, a painted stern board, quarter galleries with windows, cap and drop, a proper boat
+  on chocks in place of the box, and hammocks in the nettings along the waist of the Ship of the Line and frigate.
+  The schooner and the cutter fly an ensign from the gaff.
+- Ironclad: plate seams on the casemate, funnel guys, bollards, hatches, an anchor at each hawse with its chain, and
+  two boats in davits aft.
+
+Triangles grow by about a fifth (line 12.5k → 15.3k). Before-and-after sheets: `docs/blender/detalle_antes_despues.png`
+and `docs/blender/perfil_antes_despues.png`.
