@@ -257,7 +257,7 @@ async function start(s: Session, name: string) {
   hud.show(true);
   hud.setHint(HINTS.fire);
   if (c.role !== 'classic' && !snap) hud.showRole(c.role);
-  // Classic: choose a commander (or none) before the fleet is committed. Against the machine, if you lead one
+  // Classic: choose a commander (the Tidewarden is the plain one) before the fleet is committed. Against the machine, if you lead one
   // it leads one too, drawn at random; it waits for your choice before it readies its own fleet.
   const local = s instanceof LocalSession ? s : null;
   if (c.role === 'classic' && !c.side.ready && !snap?.initial?.length) {

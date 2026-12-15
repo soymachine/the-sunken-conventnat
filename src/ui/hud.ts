@@ -585,17 +585,17 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     requestAnimationFrame(tick);
   }
 
-  /** The commander's choice, in a sheet of its own as the battle is set up: resolves with the pick (null for none). */
-  chooseCommander(current: Cmd | null): Promise<Cmd | null> {
+  /** The commander's choice, in a sheet of its own as the battle is set up: one must be chosen, the Tidewarden (plain) first. */
+  chooseCommander(current: Cmd | null): Promise<Cmd> {
     let pick: Cmd | null = current;
     try { if (!pick) { const v = localStorage.getItem('tsc:cmd'); pick = CMDS.includes(v as Cmd) ? (v as Cmd) : null; } } catch { /* ignore */ }
+    if (!pick) pick = CMDS[0];
     const box = this.root.appendChild(document.createElement('div'));
     box.className = 'cmdModal';
     box.innerHTML = `<div class="card" role="dialog" aria-labelledby="cmdHead">
       <h2 id="cmdHead">Choose your commander</h2>
-      <p class="meta">Optional. Each brings a power and a drawback; the other captain sees your choice when the battle begins.</p>
+      <p class="meta">Every captain leads one. Each brings a power and a drawback, save the Tidewarden, who has neither; the other captain sees your choice when the battle begins.</p>
       <div class="cmds" role="radiogroup" aria-labelledby="cmdHead">
-        <button class="cmd" data-cmd="" role="radio"><i>—</i><b>None</b></button>
         ${CMDS.map((k) => `<button class="cmd" data-cmd="${k}" role="radio"><i class="face" style="background-image:url(/ui/cmd/${k}_face.webp)"></i><b>${CMD_INFO[k].name.replace('The ', '')}</b></button>`).join('')}
       </div>
       <div class="dossier cmdHelp"></div>
@@ -671,8 +671,8 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     paint(); help(pick);
     return new Promise((done) => {
       box.querySelector<HTMLElement>('[data-act=ok]')!.onclick = () => {
-        try { localStorage.setItem('tsc:cmd', pick ?? ''); } catch { /* ignore */ }
-        box.remove(); done(pick);
+        try { localStorage.setItem('tsc:cmd', pick!); } catch { /* ignore */ }
+        box.remove(); done(pick!);
       };
     });
   }

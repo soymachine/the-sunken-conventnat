@@ -96,7 +96,7 @@ const SECTIONS: Section[] = [
     ] },
   { id: 'cmd', title: { en: 'Commanders', es: 'Comandantes' },
     body: [
-      { en: 'In Classic you may lead a commander, chosen as the battle is set up. Each brings one power and one drawback; both captains see each other\'s. Hover a commander for the details.', es: 'En la Clásica puedes llevar un comandante, que eliges al preparar la batalla. Cada uno trae un poder y una desventaja; los dos capitanes ven el del otro. Pasa el ratón por un comandante para ver los detalles.' },
+      { en: 'In Classic you lead a commander, chosen as the battle is set up. Each brings one power and one drawback; both captains see each other\'s. Hover a commander for the details.', es: 'En la Clásica llevas un comandante, que eliges al preparar la batalla. Cada uno trae un poder y una desventaja; los dos capitanes ven el del otro. Pasa el ratón por un comandante para ver los detalles.' },
       { en: 'Tidewarden: no power and no drawback, as if sailing with no commander. Stormcaller: squalls that drive the enemy fleet. Spymaster: soundings that count the ship squares on a row or column. Gunmaster: shots that fly on after a hit. Deepspeaker: a Kraken for two seals.', es: 'Guardamareas: sin poder ni desventaja, como navegar sin comandante. Llamatormentas: turbonadas que empujan la flota enemiga. Maestro Espía: sondeos que cuentan las casillas con barco de una fila o columna. Artillero: disparos que siguen tras un impacto. Voz del Abismo: el Kraken con dos sellos.' },
     ] },
 ];
