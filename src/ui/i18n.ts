@@ -98,8 +98,8 @@ const EXACT: Record<string, string> = {
   'The season closed with the cargo still at sea.': 'La temporada terminó con la carga aún en el mar.', 'The season closed before the cargo reached home.': 'La temporada terminó antes de que la carga llegara a puerto.',
   'The maelstrom is spent: five rings have gone under and the middle 6×6 of each chart remains.': 'El Maelstrom se ha agotado: se han hundido cinco anillos y queda el 6×6 central de cada carta.',
   'No commander: plain Classic, as it has always been played.': 'Sin comandante: la Clásica de siempre.', 'Choose your commander': 'Elige a tu comandante',
-  'Optional. Each brings a power and a drawback; the other captain sees your choice when the battle begins.': 'Opcional. Cada uno trae un poder y una desventaja; el otro capitán verá tu elección cuando empiece la batalla.',
-  None: 'Ninguno', 'Take command': 'Tomar el mando',
+  'Every captain leads one. Each brings a power and a drawback, save the Tidewarden, who has neither; the other captain sees your choice when the battle begins.': 'Todo capitán lleva uno. Cada uno trae un poder y una desventaja, salvo el Guardamareas, que no tiene ni lo uno ni lo otro; el otro capitán verá tu elección cuando empiece la batalla.',
+  'Take command': 'Tomar el mando',
   // Cards and items
   Fire: 'Fuego', Sail: 'Navegar', Turn: 'Virar', Broadside: 'Andanada', 'Chain shot': 'Palanqueta', 'Cutter’s glass': 'Catalejo del cúter', "Cutter's glass": 'Catalejo del cúter',
   'Summon the Kraken': 'Invocar al Kraken', 'Blood Pact': 'Pacto de sangre', 'Hold the Tide': 'Contener la marea', 'Hasten the Tide': 'Apremiar la marea', Squall: 'Turbonada',

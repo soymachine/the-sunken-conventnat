@@ -80,7 +80,7 @@ export type Body =
   | { t: 'reveal'; initial: Placement[]; salt: string; acts: Act[]; final: Ship[] };
 export type Msg = Body & { by: 0 | 1 };
 
-export interface Shot { x: number; y: number; result: 'miss' | 'hit' | 'clang'; round: number; sunk?: boolean }
+export interface Shot { x: number; y: number; result: 'miss' | 'hit' | 'clang'; round: number; sunk?: boolean; /** The blow holed her below the waterline. */ flood?: boolean }
 export interface SidePub {
   name: string;
   ready: boolean;
@@ -266,7 +266,7 @@ function applyResults(p: Pub, who: 0 | 1, results: CellResult[], award: boolean)
   const mine = p.sides[who], foe = (1 - who) as 0 | 1, attacker = p.sides[foe];
   for (const r of results) {
     mine.shots = mine.shots.filter((s) => s.x !== r.x || s.y !== r.y);
-    mine.shots.push({ x: r.x, y: r.y, result: r.r === 'miss' ? 'miss' : r.r === 'clang' ? 'clang' : 'hit', round: p.round });
+    mine.shots.push({ x: r.x, y: r.y, result: r.r === 'miss' ? 'miss' : r.r === 'clang' ? 'clang' : 'hit', round: p.round, ...(r.r === 'flood' ? { flood: true } : {}) });
     if (award && (r.r === 'hit' || r.r === 'sunk')) attacker.doubloons += attacker.cmd === 'gunmaster' ? 10 : 5;
     if (r.cargo && p.cargo > 0) { p.cargo--; if (award) attacker.doubloons += 30; }
     if (r.r === 'sunk' && r.ship) {

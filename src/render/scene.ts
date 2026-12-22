@@ -130,7 +130,7 @@ interface ShipObj {
   /** Being revealed by the ball now flying at her (she fades in from nothing as it comes). */
   revealing?: boolean;
   /** Her sinking was started by the blow itself (sinkNow): the redraw that follows leaves her alone. */
-  handled?: boolean; lift: number; fires: THREE.Vector3[]; cells: [number, number][]; fresh: boolean;
+  handled?: boolean; lift: number; fires: THREE.Vector3[]; /** Holed sections (along her hull), pouring water. */ leaks: number[]; cells: [number, number][]; fresh: boolean;
   /** Smoothed speed over the water, for the wake. */
   way?: number;
   /** A turn under way: she swings round the square she turns about (`at`), from `from` (position and yaw) by `by`. */
@@ -829,9 +829,15 @@ export class SeaScene {
         for (const m of o.model.mats) { m.uniforms.uTint.value.setHex(0x17120b); m.uniforms.uTintAmt.value = 0.55 * down; }
       }
       if (o.state !== 'wreck') for (const f of o.fires) this.embers.push(o.tilt.localToWorld(f.clone()));
+      // Water pours from both sides of every holed section.
+      if (o.state === 'afloat' && o.leaks.length) {
+        const beam = (o.foot ??= this.footprint(o)).beam, yaw = o.root.rotation.y;
+        for (const x of o.leaks) for (const sd of [1, -1]) this.fx.leak(o.tilt.localToWorld(new THREE.Vector3(x, o.model.deckY * 0.75, sd * beam)), new THREE.Vector3(Math.sin(yaw) * sd, 0, Math.cos(yaw) * sd), dt);
+      }
     }
     for (const e of this.embers0) this.embers.push(e);
     for (const e of this.embers) this.fx.ember(e, dt);
+    for (const w of this.wells) this.fx.well(w, dt);
     this.flames.forEach((f, i) => { f.scale.y = 1 + 0.22 * Math.sin(t * 9 + i * 1.7); });
     for (const p of this.puffs) { p.s.position.set(p.base.x + 0.5 * Math.sin(t * 0.3 + p.ph), p.base.y + 0.12 * Math.sin(t * 0.5 + p.ph * 2), p.base.z + (p.dz ?? 0.4) * Math.cos(t * 0.24 + p.ph)); }
     this.glints.forEach((g, i) => {
@@ -955,7 +961,7 @@ export class SeaScene {
     tilt.add(model.body, decor);
     root.add(tilt);
     this.shipsGroup.add(root);
-    o = { root, tilt, model, decor, decorKey: '', kind, len, side, pos: new THREE.Vector3(), yaw: 0, phase: Math.random() * 6.28, state: 'afloat', sink: 0, lift: 0, fires: [], cells: [], fresh: true };
+    o = { root, tilt, model, decor, decorKey: '', kind, len, side, pos: new THREE.Vector3(), yaw: 0, phase: Math.random() * 6.28, state: 'afloat', sink: 0, lift: 0, fires: [], leaks: [], cells: [], fresh: true };
     this.ships.set(key, o);
     return o;
   }
@@ -985,17 +991,20 @@ export class SeaScene {
   }
 
   /** `hits` are in chart order (lowest square first); a ship facing west or north has her stern at the other end. */
-  private decorate(o: ShipObj, chartHits: boolean[], chained: boolean, rev = false) {
-    const hits = rev ? [...chartHits].reverse() : chartHits;
-    const key = hits.map((h) => (h ? 1 : 0)).join('') + (chained ? 'c' : '');
+  private decorate(o: ShipObj, chartHits: boolean[], chained: boolean, rev = false, chartFloods: boolean[] = []) {
+    const hits = rev ? [...chartHits].reverse() : chartHits, n = chartHits.length;
+    const holed = hits.map((h, i) => h && !!chartFloods[rev ? n - 1 - i : i]);
+    const key = hits.map((h, i) => (holed[i] ? 2 : h ? 1 : 0)).join('') + (chained ? 'c' : '');
     if (key === o.decorKey) return;
     o.decorKey = key;
     for (const c of o.decor.children) { const i = this.flames.indexOf(c); if (i >= 0) this.flames.splice(i, 1); }
     o.decor.clear();
-    o.fires = [];
+    o.fires = []; o.leaks = [];
     o.model.crates.forEach((c, i) => { c.visible = !hits[i]; });
     hits.forEach((h, i) => {
       if (!h) return;
+      // The sea coming in has put the fire out: a holed section spouts water instead.
+      if (holed[i]) { o.leaks.push(i + 0.5 - o.len / 2); return; }
       const at = new THREE.Vector3(i + 0.5 - o.len / 2, o.model.deckY + 0.05, 0);
       const flame = new THREE.Mesh(G.flame, M.flame);
       flame.position.copy(at).setY(at.y + 0.22);
@@ -1023,6 +1032,7 @@ export class SeaScene {
       else if (side === 'enemy') {
         this.flat(G.disc, s.result === 'clang' ? C.brass : C.wax, fade, at, 0.1);
         if (s.result === 'clang') this.flat(G.ring2, C.ink, fade, at, 0.11);
+        else if (!s.sunk && s.flood) { if (age <= 1) this.wells.push(new THREE.Vector3(at.x, 0.15, at.z)); }
         else if (!s.sunk && age <= 1) {
           const flame = new THREE.Mesh(G.flame, M.flame);
           flame.position.set(at.x, 0.33, at.z);
@@ -1074,6 +1084,8 @@ export class SeaScene {
     });
   }
   private embers0: THREE.Vector3[] = [];
+  /** Enemy squares where a ship was just holed. */
+  private wells: THREE.Vector3[] = [];
   private hidden = new Set<string>();
 
   /** A flat tinted band over a block of cells. */
@@ -1086,6 +1098,9 @@ export class SeaScene {
     m.position.set(origin[side].x + x + w / 2, 0, origin[side].z + y + h / 2);
     this.marks.add(m);
   }
+
+  /** She is lost already, or on her way down. */
+  private gone(o: ShipObj) { return o.state !== 'afloat' || !!o.handled || o.sinkAt !== undefined; }
 
   /** Bring the scene in line with the current view. */
   sync(v: View) {
@@ -1108,8 +1123,8 @@ export class SeaScene {
       this.aim(o, s);
       // Damage from a blow still in the air waits for it to land.
       const cs = shipCells(s), hits = s.hits.map((h, i) => h && !this.hidden.has(`own:${cs[i][0]},${cs[i][1]}`));
-      if (s.sunk && !veiled('own', s)) { wreck(o); this.decorate(o, [], false); continue; }
-      this.decorate(o, hits, !!s.chained, !!s.rev);
+      if (s.sunk && (!veiled('own', s) || this.gone(o))) { wreck(o); this.decorate(o, [], false); continue; }
+      this.decorate(o, hits, !!s.chained, !!s.rev, s.floods?.map((f, i) => f && !this.hidden.has(`own:${cs[i][0]},${cs[i][1]}`)));
       const sel = s.id === v.selectedId;
       o.lift = sel && v.lifted ? 0.45 : 0;
       for (const m of o.model.mats) { m.uniforms.uTint.value.setHex(v.invalid ? C.wax : C.amber); m.uniforms.uTintAmt.value = sel ? 0.5 : 0; }
@@ -1117,8 +1132,9 @@ export class SeaScene {
     }
     for (const s of v.pub.sides[foe].sunk) {
       const key = `e${s.kind}:${s.x},${s.y}`;
-      // While the ball that sinks her is in the air she is being drawn in by the shot itself: leave her be.
-      if (veiled('enemy', s)) { if (this.ships.get(key)?.revealing || this.ships.get(key)?.state === 'sinking') seen.add(key); continue; }
+      // While the ball that sinks her is in the air she is being drawn in by the shot itself: leave her be. A later
+      // ball over her grave must leave her be too: dropped here, she would be made anew and sink all over again.
+      if (veiled('enemy', s)) { const had = this.ships.get(key); if (had && (had.revealing || this.gone(had))) seen.add(key); continue; }
       const o = this.ship(key, s.kind, s.len, 'enemy');
       seen.add(key);
       this.aim(o, s);
@@ -1129,7 +1145,7 @@ export class SeaScene {
       const key = 'r' + s.id, o = this.ship(key, s.kind, s.len, 'enemy');
       seen.add(key);
       this.aim(o, s);
-      this.decorate(o, s.hits, false, !!s.rev);
+      this.decorate(o, s.hits, false, !!s.rev, s.floods);
     }
     // The Long Glass: while it is still my turn, the patch I looked at shows the enemy ships in it.
     const peeks = v.pub.sides[v.me].peeks || [];
@@ -1152,7 +1168,7 @@ export class SeaScene {
     for (const [key, o] of this.ships) if (!seen.has(key)) { this.shipsGroup.remove(o.root); this.ships.delete(key); }
 
     for (const c of this.marks.children) { const i = this.flames.indexOf(c); if (i >= 0) this.flames.splice(i, 1); }
-    this.marks.clear(); this.puffs = []; this.glints = []; this.embers0 = [];
+    this.marks.clear(); this.puffs = []; this.glints = []; this.embers0 = []; this.wells = [];
     this.drawSide(v.pub.sides[v.me], 'own', v.pub.round, v.fogs);
     this.drawSide(v.pub.sides[foe], 'enemy', v.pub.round);
     // The Kraken, the storm and the maelstrom.
@@ -1315,10 +1331,12 @@ export class SeaScene {
     const v = this.last;
     if (!v) return null;
     if (target.side === 'own') {
-      const s = v.ships.find((x) => shipCells(x).some(([a, b]) => a === target.x && b === target.y));
-      return s ? this.ships.get('o' + s.id) ?? null : null;
+      // Another ship may lie in the same square, long sunk: the one going down now is the one still afloat.
+      const at = v.ships.filter((x) => shipCells(x).some(([a, b]) => a === target.x && b === target.y)).map((x) => this.ships.get('o' + x.id)).filter((o) => !!o);
+      return at.find((o) => !this.gone(o)) ?? at[0] ?? null;
     }
-    const s = v.pub.sides[(1 - v.me) as 0 | 1].sunk.find((x) => shipCells(x).some(([a, b]) => a === target.x && b === target.y));
+    // The last one lost there: an older wreck may lie under the same square.
+    const s = v.pub.sides[(1 - v.me) as 0 | 1].sunk.filter((x) => shipCells(x).some(([a, b]) => a === target.x && b === target.y)).pop();
     if (!s) return null;
     const key = `e${s.kind}:${s.x},${s.y}`, had = this.ships.has(key), o = this.ship(key, s.kind, s.len, 'enemy');
     if (o.state !== 'afloat') return o;
@@ -1412,6 +1430,7 @@ export class SeaScene {
     this.seas[target.side].bump(target.x, target.y, 1);
     if (outcome === 'miss' || outcome === 'wreck') { this.fx.water(at); this.sound('plunge'); }
     else if (outcome === 'clang') { this.fx.clang(at.setY(0.5)); this.shake(0.12); this.sound('clang'); }
+    else if (outcome === 'flood') { this.fx.explosion(at.clone().setY(0.45)); this.fx.water(at); this.shake(0.28); this.sound('hit'); this.sound('plunge'); }
     else { this.fx.explosion(at.setY(0.45)); this.shake(outcome === 'sunk' ? 0.5 : 0.28); this.sound('hit'); }
   }
 
@@ -1509,7 +1528,7 @@ export class SeaScene {
   /** The maelstrom takes a section of a ship. */
   drown(target: Cell, outcome: ShotOutcome) {
     const doomed = outcome === 'sunk' ? this.doomedAt(target) : null;
-    if (doomed) this.sinkNow(doomed); else this.impact(target, outcome === 'hit' || outcome === 'sunk' ? outcome : 'miss');
+    if (doomed) this.sinkNow(doomed); else this.impact(target, outcome === 'hit' || outcome === 'sunk' || outcome === 'flood' ? outcome : 'miss');
   }
 
   /** A spyglass sweeping its 5×5 patch. */
