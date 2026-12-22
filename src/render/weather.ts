@@ -1,6 +1,7 @@
 // Weather over the charts: rain under the storm front, lightning, drifting sea mist and gulls.
 // Everything that moves in numbers (rain, mist) is animated on the GPU from a time uniform.
 import * as THREE from 'three';
+import { NOISE, noiseTexture } from './noise';
 import { gltfLoader } from './ships';
 import { N } from '../game/rules';
 
@@ -123,10 +124,7 @@ uniform float uTime, uThick;
 uniform vec4 uRect;
 varying vec3 vW;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
+${NOISE}
 float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.02 + 3.1; a *= 0.5; } return s; }
 void main() {
   vec2 p = vW.xz * 0.085;
@@ -149,7 +147,7 @@ class Mist {
     g.rotateX(-Math.PI / 2);
     this.mat = new THREE.ShaderMaterial({
       vertexShader: MIST_VERT, fragmentShader: MIST_FRAG, transparent: true, depthWrite: false,
-      uniforms: { uTime: { value: 0 }, uThick: { value: 0.2 }, uRect: { value: new THREE.Vector4() } },
+      uniforms: { uTime: { value: 0 }, uNoise: { value: noiseTexture() }, uThick: { value: 0.2 }, uRect: { value: new THREE.Vector4() } },
     });
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.renderOrder = 4;

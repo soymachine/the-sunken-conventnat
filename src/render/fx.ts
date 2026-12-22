@@ -29,7 +29,8 @@ class Pool {
   private pos: Float32Array; private col: Float32Array; private size: Float32Array;
   private vel: Float32Array; private life: Float32Array; private max: Float32Array;
   private g: Float32Array; private drag: Float32Array; private grow: Float32Array; private base: Float32Array; private alpha: Float32Array;
-  private next = 0;
+  /** How many are alive: they are kept packed at the front, oldest first, so only they are worked on and sent. */
+  private n = 0;
   private mat: THREE.ShaderMaterial;
 
   constructor(additive: boolean, private cap = 2400) {
@@ -46,11 +47,13 @@ class Pool {
     });
     this.points = new THREE.Points(geo, this.mat);
     this.points.frustumCulled = false;
+    this.points.visible = false;
   }
   setScale(s: number) { this.mat.uniforms.uScale.value = s; }
 
   emit(p: V, v: V, life: number, size: number, c: [number, number, number], alpha = 1, o: Opt = {}) {
-    const i = this.next; this.next = (this.next + 1) % this.cap;
+    // Full: the newest gives way.
+    const i = this.n < this.cap ? this.n++ : this.cap - 1;
     this.pos.set([p.x, p.y, p.z], i * 3); this.vel.set([v.x, v.y, v.z], i * 3);
     this.col.set([c[0], c[1], c[2], alpha], i * 4);
     this.life[i] = this.max[i] = life; this.base[i] = size; this.alpha[i] = alpha;
@@ -58,10 +61,12 @@ class Pool {
   }
 
   update(dt: number) {
-    for (let i = 0; i < this.cap; i++) {
-      if (this.life[i] <= 0) continue;
+    let n = 0;
+    for (let was = 0; was < this.n; was++) {
+      if (this.life[was] - dt <= 0) continue;
+      const i = n++;
+      if (i !== was) this.shift(was, i);
       const l = (this.life[i] -= dt), j = i * 3;
-      if (l <= 0) { this.size[i] = 0; this.col[i * 4 + 3] = 0; continue; }
       const k = Math.exp(-this.drag[i] * dt);
       this.vel[j] *= k; this.vel[j + 2] *= k; this.vel[j + 1] = this.vel[j + 1] * k + this.g[i] * dt;
       this.pos[j] += this.vel[j] * dt; this.pos[j + 1] += this.vel[j + 1] * dt; this.pos[j + 2] += this.vel[j + 2] * dt;
@@ -69,8 +74,21 @@ class Pool {
       this.size[i] = this.base[i] * (1 + this.grow[i] * (1 - u));
       this.col[i * 4 + 3] = this.alpha[i] * Math.min(1, u * 2.2);
     }
-    const a = this.points.geometry.attributes;
-    a.position.needsUpdate = a.aColor.needsUpdate = a.aSize.needsUpdate = true;
+    this.n = n;
+    this.points.visible = n > 0;
+    if (!n) return;
+    const g = this.points.geometry;
+    g.setDrawRange(0, n);
+    for (const k of ['position', 'aColor', 'aSize']) {
+      const a = g.attributes[k] as THREE.BufferAttribute;
+      a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true;
+    }
+  }
+  /** Move particle `k` down into place `i`. */
+  private shift(k: number, i: number) {
+    for (const a of [this.life, this.max, this.g, this.drag, this.grow, this.base, this.alpha]) a[i] = a[k];
+    for (let q = 0; q < 3; q++) { this.pos[i * 3 + q] = this.pos[k * 3 + q]; this.vel[i * 3 + q] = this.vel[k * 3 + q]; }
+    for (let q = 0; q < 4; q++) this.col[i * 4 + q] = this.col[k * 4 + q];
   }
 }
 

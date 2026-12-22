@@ -1,19 +1,30 @@
 // The sea as a living engraving: a parchment chart whose ink moves.
 import * as THREE from 'three';
 import { N, ZONE, cellName } from '../game/rules';
+import { NOISE, noiseTexture } from './noise';
 
 /** Swell height at a world position. The ships ride the same function the shader draws. */
 export const waveH = (x: number, z: number, t: number) =>
   0.17 * Math.sin(x * 0.42 + t * 0.75) + 0.1 * Math.sin(z * 0.55 - t * 0.6 + x * 0.22) + 0.03 * Math.sin((x + z) * 1.3 + t * 1.4) + choppy(x, z, t);
 
+let patchT = NaN;
+const patches = new Float64Array(9);
 /** A few patches of rough water wander slowly over the charts; inside them the sea heaves much harder.
  *  The shader below draws exactly the same function. */
 export function choppy(x: number, z: number, t: number) {
   let h = 0;
+  if (t !== patchT) {
+    // Where the patches are now is the same for every point asked about in a frame.
+    patchT = t;
+    for (let k = 0; k < 3; k++) {
+      patches[k * 3] = 14 * Math.sin(t * 0.045 + k * 2.1); patches[k * 3 + 1] = 6.5 * Math.cos(t * 0.037 + k * 1.7);
+      patches[k * 3 + 2] = (0.5 + 0.5 * Math.sin(t * 0.19 + k * 2.6)) ** 2;
+    }
+  }
   for (let k = 0; k < 3; k++) {
-    const cx = 14 * Math.sin(t * 0.045 + k * 2.1), cz = 6.5 * Math.cos(t * 0.037 + k * 1.7);
-    const env = Math.pow(0.5 + 0.5 * Math.sin(t * 0.19 + k * 2.6), 2);
-    const d2 = ((x - cx) ** 2 + (z - cz) ** 2) / (1.7 * 1.7);
+    const dx = x - patches[k * 3], dz = z - patches[k * 3 + 1], env = patches[k * 3 + 2];
+    const d2 = (dx * dx + dz * dz) / (1.7 * 1.7);
+    if (d2 > 14) continue; // too far off to lift the paper at all
     h += 0.36 * env * Math.exp(-d2) * Math.sin(t * 1.9 + k * 1.3 + (x + z) * 0.9);
   }
   return h;
@@ -119,7 +130,7 @@ uniform sampler2D uHl;
 uniform vec4 uBox[8];
 uniform vec4 uBoxCol[8];
 uniform int uBoxN;
-// Hulls on this chart: uHull = (x, y, heading, half length), uHull2 = (half beam, speed 0..1, afloat, 0).
+// Hulls on this chart: uHull = (x, y, heading, half length), uHull2 = (half beam, speed 0..1, cosine and sine of the heading).
 #define MAXH 14
 uniform vec4 uHull[MAXH];
 uniform vec4 uHull2[MAXH];
@@ -135,10 +146,7 @@ varying vec2 vUv;
 varying float vShade;
 const vec3 INK = vec3(0.004, 0.003, 0.002);
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
+${NOISE}
 float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
 // Short engraved wave strokes that drift with the wind and fade in and out.
 float strokes(vec2 p, float t, float scale, float drift) {
@@ -175,8 +183,10 @@ void main() {
       float inkB = strokes(wpB, uTime, 1.0, uDriftB) * 0.62 + strokes(wpB + 7.3, uTime * 0.7, 0.55, uDriftB * 0.8) * 0.34;
       ink = mix(ink, inkB, smoothstep(0.0, 1.0, uWindMix));
     }
-    float hatch = 0.5 + 0.5 * sin((p.x + p.y) * 21.0 + fbm(p * 1.3 + uTime * 0.04) * 7.0);
-    ink += uEnemy * smoothstep(0.6, 0.95, hatch) * 0.3 * (1.0 - lens);
+    if (uEnemy > 0.5) {
+      float hatch = 0.5 + 0.5 * sin((p.x + p.y) * 21.0 + fbm(p * 1.3 + uTime * 0.04) * 7.0);
+      ink += smoothstep(0.6, 0.95, hatch) * 0.3 * (1.0 - lens);
+    }
     float e = texture2D(uEnergy, p / uN).r;
     float ring = smoothstep(0.84, 0.98, sin(e * 15.0 - uTime * 2.6)) * smoothstep(0.04, 0.3, e);
     col = mix(col, INK, clamp(ink * (1.0 - 0.6 * lens), 0.0, 0.75));
@@ -199,7 +209,7 @@ void main() {
       for (int i = 0; i < MAXH; i++) {
         if (i >= uHullN) break;
         vec4 h = uHull[i], h2 = uHull2[i];
-        vec2 dir = vec2(cos(h.z), sin(h.z)), v = p - h.xy;
+        vec2 dir = h2.zw, v = p - h.xy;
         float a = dot(v, dir), c = dot(v, vec2(-dir.y, dir.x)), L = h.w, B = h2.x;
         float d = length(vec2(max(abs(a) - (L - B), 0.0), c)) - B;
         if (d < dMin) { dMin = d; aN = a; lN = L; bN = B; sN = h2.y; }
@@ -251,6 +261,7 @@ void main() {
     }
     // Storm front: rows darken under slanting rain and flare with lightning.
     float st = step(0.5, uStorm.y) * step(uStorm.x, p.y) * step(p.y, uStorm.x + uStorm.y);
+    if (st > 0.5) {
     // Raindrops ring the wet paper where they land.
     vec2 rp = p * 3.2, ri = floor(rp), rf = fract(rp) - 0.5;
     float rh = hash(ri), rt = fract(uTime * 1.4 + rh);
@@ -259,6 +270,7 @@ void main() {
     col = mix(col, INK, st * 0.38);
     col = mix(col, vec3(0.93, 0.9, 0.8), st * drop * 0.55);
     col += st * uFlash * vec3(0.9, 0.8, 0.55);
+    }
     // High tide: a crest of foam sweeps across, leaving the paper soaked behind it to dry.
     if (uTide.w > 0.0) {
       float along = tideAlong(p), perp = abs(uTide.x) > 0.5 ? p.y : p.x;
@@ -304,10 +316,12 @@ void main() {
     }
     // Maelstrom: the drowned rim churns in ink.
     float rim = step(0.5, uRing) * step(min(edge.x, edge.y), uRing);
+    if (rim > 0.5) {
     vec2 c = p - uN * 0.5;
     float swirl = 0.5 + 0.5 * sin(atan(c.y, c.x) * 9.0 + length(c) * 2.4 - uTime * 2.2);
     col = mix(col, INK * 3.0, rim * (0.74 + 0.2 * swirl));
     col = mix(col, vec3(0.6, 0.42, 0.14), rim * smoothstep(0.9, 1.0, swirl) * 0.35);
+    }
     vec2 cell = floor(p), inCell = fract(p);
     // The Kraken turns the chart to night: the paper goes a moonlit deep blue (its texture still shows), the ink
     // glows amber, and the squares' grid is traced in amber so every square of the chart can still be told apart.
@@ -407,7 +421,7 @@ export class Sea {
     this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
-      uniforms: { uMap: { value: chartTexture(enemy) }, uEnergy: { value: this.tex }, uTime: { value: 0 }, uEnemy: { value: enemy ? 1 : 0 }, uN: { value: N }, uNight: { value: 0 }, uRing: { value: 0 }, uDoom: { value: 0 }, uDoomStyle: { value: Sea.doomStyle }, uFlash: { value: 0 }, uStorm: { value: new THREE.Vector2(0, 0) }, uWind: { value: new THREE.Vector2(1, 0) }, uWindB: { value: new THREE.Vector2(1, 0) }, uWindMix: { value: 0 }, uGust: { value: 0 }, uDrift: { value: 0 }, uDriftB: { value: 0 }, uTide: { value: new THREE.Vector4(1, 0, -99, 0) }, uPeek: { value: new THREE.Vector4(0, 0, 0, 0) }, uScan: { value: new THREE.Vector4(0, 0, -99, 0) }, uZone: { value: ZONE + 0.5 }, uScanCol: { value: new THREE.Color(1, 0.8, 0.4) }, uHl: { value: this.hlTex }, uBox: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxCol: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxN: { value: 0 },
+      uniforms: { uNoise: { value: noiseTexture() }, uMap: { value: chartTexture(enemy) }, uEnergy: { value: this.tex }, uTime: { value: 0 }, uEnemy: { value: enemy ? 1 : 0 }, uN: { value: N }, uNight: { value: 0 }, uRing: { value: 0 }, uDoom: { value: 0 }, uDoomStyle: { value: Sea.doomStyle }, uFlash: { value: 0 }, uStorm: { value: new THREE.Vector2(0, 0) }, uWind: { value: new THREE.Vector2(1, 0) }, uWindB: { value: new THREE.Vector2(1, 0) }, uWindMix: { value: 0 }, uGust: { value: 0 }, uDrift: { value: 0 }, uDriftB: { value: 0 }, uTide: { value: new THREE.Vector4(1, 0, -99, 0) }, uPeek: { value: new THREE.Vector4(0, 0, 0, 0) }, uScan: { value: new THREE.Vector4(0, 0, -99, 0) }, uZone: { value: ZONE + 0.5 }, uScanCol: { value: new THREE.Color(1, 0.8, 0.4) }, uHl: { value: this.hlTex }, uBox: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxCol: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxN: { value: 0 },
         uHull: { value: Array.from({ length: 14 }, () => new THREE.Vector4()) }, uHull2: { value: Array.from({ length: 14 }, () => new THREE.Vector4()) }, uHullN: { value: 0 }, uWake: { value: Sea.wake } },
     });
     const geo = new THREE.PlaneGeometry(N + 1, N + 1, 96, 96);
@@ -438,7 +452,7 @@ export class Sea {
   setHulls(list: { x: number; y: number; dir: number; half: number; beam: number; speed: number }[]) {
     const u = this.mat.uniforms, a = u.uHull.value as THREE.Vector4[], b = u.uHull2.value as THREE.Vector4[];
     const n = Math.min(14, list.length);
-    for (let i = 0; i < n; i++) { const h = list[i]; a[i].set(h.x, h.y, h.dir, h.half); b[i].set(h.beam, h.speed, 1, 0); }
+    for (let i = 0; i < n; i++) { const h = list[i]; a[i].set(h.x, h.y, h.dir, h.half); b[i].set(h.beam, h.speed, Math.cos(h.dir), Math.sin(h.dir)); }
     u.uHullN.value = n;
     u.uWake.value = Sea.wake;
   }
