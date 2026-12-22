@@ -851,6 +851,11 @@ export class SeaScene {
       if (glow) (glow.material as THREE.MeshBasicMaterial).opacity = 0.32 + 0.22 * Math.sin(t * 2.4 + i);
     });
     this.kraken.update(dt, t);
+    // The sea swirls round every root, and boils as the arms come up or go down.
+    for (const { at, stir } of this.kraken.roots()) {
+      this.fx.whirl(at.clone().setY(0.1), dt * 0.35, 0.42);
+      if (stir > 0.08 && Math.random() < dt * 9 * stir) this.fx.splashSmall(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.1, (Math.random() - 0.5) * 0.5)));
+    }
     // Everything lying on the chart follows its swell.
     const swell = calm ? () => 0 : (x: number, z: number) => waveH(x, z, t);
     for (const grp of [this.marks, this.hl]) for (const c of grp.children) {
@@ -1518,7 +1523,11 @@ export class SeaScene {
   /** The Kraken brings a tentacle down on a cell. Resolves on impact. */
   async lash(target: Cell, outcome: ShotOutcome): Promise<void> {
     const doomed = outcome === 'sunk' ? this.doomedAt(target) : null;
-    if (this.kraken.active) await this.kraken.slam(cellCenter(target));
+    if (this.kraken.active) {
+      await this.kraken.slam(cellCenter(target));
+      // The arm falls full length on the water, whatever lies under its tip.
+      for (let i = 0; i < 5; i++) this.fx.splashSmall(cellCenter(target).add(new THREE.Vector3((Math.random() - 0.5) * 0.9, 0.1, (Math.random() - 0.5) * 0.9)));
+    }
     this.sound('slam');
     if (doomed) { this.shake(0.2); this.sinkNow(doomed); return; }
     this.shake(0.2);
