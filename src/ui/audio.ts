@@ -154,6 +154,8 @@ export class Sfx {
   setMusic(id: MusicName | null) {
     this.musicWanted = id;
     if (!this.ctx) return;
+    // No recording for the tense stretch: the battle's own music plays on instead of falling silent.
+    if (id === 'musicTense' && !this.buf[id] && !this.silent.has(id)) id = 'musicBattle';
     if (this.music?.id === id) return;
     if (this.music) { this.stopVoice(this.music.v, 2.5); this.music = null; }
     if (!id || !this.has(id)) return;
