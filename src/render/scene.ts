@@ -359,8 +359,8 @@ export class SeaScene {
     try { stored = localStorage.getItem('tsc:quality'); } catch { /* storage unavailable */ }
     this.qualityPref = forced ?? (stored === 'high' || stored === 'low' ? stored : 'auto');
     this.quality = this.qualityPref === 'low' ? 'low' : 'high';
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.sharpness();
     this.renderer.shadowMap.enabled = this.quality === 'high';
     this.scene.background = new THREE.Color(C.ink);
     this.scene.add(this.hemi);
@@ -414,8 +414,9 @@ export class SeaScene {
     canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
     this.scene.add(this.ghosts);
     this.resize();
-    void loadPropModels().then((n) => { if (n && this.last) this.sync(this.last); });
-    void loadShipModels().then((n) => { if (n) { for (const o of this.ships.values()) this.shipsGroup.remove(o.root); this.ships.clear(); if (this.last) this.sync(this.last); } });
+    const props = loadPropModels().then((n) => { if (n && this.last) this.sync(this.last); });
+    const hulls = loadShipModels().then((n) => { if (n) { for (const o of this.ships.values()) this.shipsGroup.remove(o.root); this.ships.clear(); if (this.last) this.sync(this.last); } });
+    void Promise.allSettled([props, hulls]).then(() => { this.toWarm = true; });
     let prev = performance.now();
     const loop = () => {
       const now = performance.now(), real = Math.min(0.05, (now - prev) / 1000);
@@ -472,7 +473,8 @@ export class SeaScene {
     const g = new THREE.Group();
     const cloth = this.sailcloth();
     cloth.repeat.set(300 / 18, 300 / 18);
-    const table = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({ map: cloth, color: 0x6c6c6c, roughness: 0.95 }));
+    const table = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshLambertMaterial({ map: cloth, color: 0x6c6c6c }));
+    table.renderOrder = 1; // after the charts, so what they cover is never shaded
     table.rotation.x = -Math.PI / 2; table.position.y = -1.2;
     const canvasTex = (draw: (c: CanvasRenderingContext2D) => void) => {
       const cv = document.createElement('canvas'); cv.width = cv.height = 256;
@@ -531,6 +533,13 @@ export class SeaScene {
     });
   }
 
+  /** Low quality draws one pixel per point of the screen, a quarter of what a Retina display has; the page's own
+   *  costly touches (moving filters and blends over the picture) go too: see `.lowq` in hud.css. */
+  private sharpness() {
+    this.renderer.setPixelRatio(this.quality === 'low' ? 1 : Math.min(devicePixelRatio, 2));
+    document.documentElement.classList.toggle('lowq', this.quality === 'low');
+  }
+
   private raise() {
     if (this.quality === 'high') return;
     this.quality = 'high';
@@ -538,9 +547,10 @@ export class SeaScene {
     this.renderer.shadowMap.enabled = true;
     this.sun.castShadow = true;
     for (const p of this.shadowPlanes) p.visible = true;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.sharpness();
     this.refreshMaterials();
     this.resize();
+    this.toWarm = true;
   }
 
   private lower() {
@@ -550,9 +560,10 @@ export class SeaScene {
     this.renderer.shadowMap.enabled = false;
     this.sun.castShadow = false;
     for (const p of this.shadowPlanes) p.visible = false;
-    this.renderer.setPixelRatio(1);
+    this.sharpness();
     this.refreshMaterials();
     this.resize();
+    this.toWarm = true;
   }
 
   /** Warm light on your turn, colder on the enemy's. */
@@ -863,7 +874,7 @@ export class SeaScene {
       c.userData.y0 ??= c.position.y;
       c.position.y = c.userData.y0 + swell(c.position.x, c.position.z);
     }
-    for (const sh of this.shadowPlanes) this.drape(sh, swell);
+    for (const sh of this.shadowPlanes) if (sh.visible) this.drape(sh, swell);
     for (const g of this.ghosts.children) g.position.y = (g.userData.y0 ?? 0) + swell(g.position.x, g.position.z);
     if (this.stormy && (this.nextBolt -= dt) < 0) {
       this.nextBolt = 2.5 + Math.random() * 5;
@@ -930,7 +941,38 @@ export class SeaScene {
     this.cineFrame(t);
     this.camera.position.copy(this.camPos);
     if (this.shakeAmt > 0.002) this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * this.shakeAmt, (Math.random() - 0.5) * this.shakeAmt, 0));
-    if (this.pixel) this.pixel.render(); else if (this.post) this.post.render(t); else this.renderer.render(this.scene, this.camera);
+    if (this.toWarm) { this.toWarm = false; this.warm(t); }
+    this.picture(t);
+  }
+  private picture(t: number) { if (this.pixel) this.pixel.render(); else if (this.post) this.post.render(t); else this.renderer.render(this.scene, this.camera); }
+
+  private toWarm = false;
+  /**
+   * Draw once everything a battle may call for (balls, wreckage, flames, every class of ship, the Kraken, the rain),
+   * so its shaders are built and its models are on the graphics card before the first gun is fired, not as it fires.
+   * The true picture is drawn over it in the same frame: nobody sees this one.
+   */
+  private warm(t: number) {
+    const all = new THREE.Group(), box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    for (const m of Object.values(M)) all.add((m as THREE.LineBasicMaterial).isLineBasicMaterial ? new THREE.LineSegments(box, m) : new THREE.Mesh(box, m));
+    all.add(new THREE.Mesh(box, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false })), new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, transparent: true, depthWrite: false })));
+    all.add(treasureModel('seal', false), treasureModel('gold', false), buoy('0'), bottleModel());
+    for (const kind of Object.keys(SINKING) as Kind[]) for (const ghost of [false, true]) {
+      const m = buildShip(kind, 3);
+      if (ghost) for (const x of m.mats) x.transparent = true;
+      all.add(m.body);
+    }
+    this.scene.add(all);
+    const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
+    this.scene.traverse((o) => {
+      if (!o.visible && !this.shadowPlanes.includes(o as THREE.Mesh)) { hidden.push(o); o.visible = true; }
+      if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; }
+    });
+    try { this.picture(t); } finally {
+      this.scene.remove(all); box.dispose();
+      for (const o of hidden) o.visible = false;
+      for (const o of culled) o.frustumCulled = true;
+    }
   }
 
   /** Measure a ship's hull below her deck (no sails, no bowsprit above it) in her own frame. */
@@ -973,8 +1015,8 @@ export class SeaScene {
 
   /** Lay a flat, subdivided sheet over the swell. */
   private drape(m: THREE.Mesh, swell: (x: number, z: number) => number) {
-    const pos = m.geometry.attributes.position, lift = m.userData.lift ?? 0.1;
-    for (let i = 0; i < pos.count; i++) pos.setY(i, swell(m.position.x + pos.getX(i), m.position.z + pos.getZ(i)) + lift);
+    const pos = m.geometry.attributes.position, a = pos.array as Float32Array, lift = m.userData.lift ?? 0.1, { x, z } = m.position;
+    for (let i = 0; i < a.length; i += 3) a[i + 1] = swell(x + a[i], z + a[i + 2]) + lift;
     pos.needsUpdate = true;
   }
 
@@ -1021,8 +1063,13 @@ export class SeaScene {
   }
 
   /* ---------- marks ---------- */
+  private inks = new Map<string, THREE.MeshBasicMaterial>();
   private flat(geo: THREE.BufferGeometry, color: number, opacity: number, at: THREE.Vector3, y = 0.1) {
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+    // One material per colour and strength, kept: the marks are laid anew at every change on the chart.
+    const k = `${color}:${opacity.toFixed(2)}`;
+    let mat = this.inks.get(k);
+    if (!mat) this.inks.set(k, (mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })));
+    const m = new THREE.Mesh(geo, mat);
     m.position.set(at.x, y, at.z);
     this.marks.add(m);
     return m;
@@ -1173,6 +1220,7 @@ export class SeaScene {
     for (const [key, o] of this.ships) if (!seen.has(key)) { this.shipsGroup.remove(o.root); this.ships.delete(key); }
 
     for (const c of this.marks.children) { const i = this.flames.indexOf(c); if (i >= 0) this.flames.splice(i, 1); }
+    for (const c of this.marks.children) if (c.userData.drape) { (c as THREE.Mesh).geometry.dispose(); ((c as THREE.Mesh).material as THREE.Material).dispose(); }
     this.marks.clear(); this.puffs = []; this.glints = []; this.embers0 = []; this.wells = [];
     this.drawSide(v.pub.sides[v.me], 'own', v.pub.round, v.fogs);
     this.drawSide(v.pub.sides[foe], 'enemy', v.pub.round);
@@ -1243,6 +1291,7 @@ export class SeaScene {
     const key = JSON.stringify(list);
     if (key === this.ghostKey) return;
     this.ghostKey = key;
+    this.ghosts.traverse((o) => { if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); });
     this.ghosts.clear();
     for (const gh of list) {
       const color = gh.state === 'bad' ? C.wax : C.amber, alpha = gh.state === 'hot' ? 0.8 : gh.state === 'idle' ? 0.5 : 0.35;
@@ -1280,6 +1329,7 @@ export class SeaScene {
       const head = new THREE.Mesh(new THREE.ConeGeometry(gh.state === 'hot' ? 0.5 : 0.4, gh.state === 'hot' ? 1.05 : 0.85, 12), mat);
       head.position.copy(p2).addScaledVector(way, 0.3);
       head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way);
+      arc.userData.own = head.userData.own = true; // made for this one: freed with it
       const arrow = new THREE.Group();
       arrow.add(arc, head);
       arrow.userData.y0 = 0;

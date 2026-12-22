@@ -1097,3 +1097,9 @@ html.cvd .logPanel li.good span { color: #1f6fa0; }
   .cmdModal .dossier { height: 420px; grid-template-columns: 290px 1fr; }
   .cmdModal .dossier .cmdPic img { max-height: 416px; }
 }
+
+/* ---------- low 3D quality: nothing over the picture that makes the browser filter or blend it again every frame ---------- */
+.lowq .mael, .lowq .mael .notch.lit { filter: none; }
+.lowq .mael .swirl { mix-blend-mode: normal; animation: none; }
+.lowq .mael.soon { animation: maelSoft 1.4s ease-in-out infinite; }
+@keyframes maelSoft { 50% { opacity: .7; } }
