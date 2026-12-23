@@ -104,7 +104,7 @@ export interface SidePub {
   cmdUses?: number;
   galeAt?: number;
   soundAt?: number;
-  /** Soundings answered about this captain's fleet: ships with a section in a row or column. */
+  /** Soundings answered about this captain's fleet: how many squares of a row or column hold a ship. */
   soundings?: { axis: 'row' | 'col'; i: number; count: number; round: number }[];
   /** Squalls this captain has sent against the enemy fleet (public: everyone saw the sky). */
   squalls?: { dir: number; round: number }[];
@@ -668,7 +668,7 @@ export class Client {
       this.send({ t: 'result', results: r.results, chained: false, lost: r.lost });
     }
     if (m.t === 'sound' && theirs) {
-      // A sounding tells only whether any ship lies on the line (1) or none does (0).
+      // A sounding tells how many squares of the line hold a ship still afloat.
       this.send({ t: 'soundResult', axis: m.axis, i: m.i, count: soundCount(this.ships, m.axis, m.i) });
     }
     if (m.t === 'scan' && theirs) {
