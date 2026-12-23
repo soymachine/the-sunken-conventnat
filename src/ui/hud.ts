@@ -615,7 +615,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
           <ul class="minus">${i ? `<li>${esc(i.drawback)}</li>` : '<li>No power of your own to turn the battle.</li>'}</ul>
           ${k && (CMD_DECK[k].gain.length || CMD_DECK[k].lose.length) ? `<div class="deck">
             <div class="gain"><p class="head plus">Cards gained</p><div>${CMD_DECK[k].gain.map((id) => miniCard(id, false)).join('')}</div></div>
-            <div class="lose"><p class="head minus">Cards lost</p><div>${CMD_DECK[k].lose.map((l) => miniCard(l.id, true, l.note)).join('')}</div></div>
+            <div class="lose"><p class="head minus">${CMD_DECK[k].lose.some((l) => l.note) ? 'Dearer cards' : 'Cards lost'}</p><div>${CMD_DECK[k].lose.map((l) => miniCard(l.id, true, l.note)).join('')}</div></div>
           </div>` : ''}
         </div>`;
       // Once the page has its words in the player's language, the cards they name answer to the pointer too.
