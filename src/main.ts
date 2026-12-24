@@ -250,6 +250,8 @@ async function start(s: Session, name: string) {
     // A shot fired at me is settled by my own copy of the game the moment it arrives (my ship may already be
     // marked sunk); its squares wait, unchanged on the chart, until the ball has landed.
     if (m.t === 'attack' && m.by !== c.me) for (const [x, y] of m.cells) flying.add(`own:${x},${y}`);
+    // The Kraken's blows on my waters too, until its arms have fallen.
+    if (c.pub.strike && c.pub.kraken?.side === c.me) for (const [x, y] of c.pub.strike) flying.add(`own:${x},${y}`);
     queue.push(m);
     if (!busy) void drain();
   };
@@ -353,7 +355,7 @@ async function drain() {
     if (m.t === 'result') {
       refreshHud();
       const side = mine ? 'own' : 'enemy';
-      if (m.kraken) await Promise.all(m.results.map((r, i) => wait(i * 420).then(() => scene.lash({ side, x: r.x, y: r.y }, r.r))));
+      if (m.kraken) await Promise.all(m.results.map((r, i) => wait(i * 420).then(() => scene.lash({ side, x: r.x, y: r.y }, r.r, (m.results.length - 1 - i) * 420))));
       else await Promise.all(m.results.map((r, i) => wait(i * 130).then(() => scene.shot({ side, x: r.x, y: r.y }, r.r))));
     }
     if (m.t === 'result') { for (const r of m.results) flying.delete(`${mine ? 'own' : 'enemy'}:${r.x},${r.y}`); if (mine) for (const k of [...flying]) if (k.startsWith('own:')) flying.delete(k); }

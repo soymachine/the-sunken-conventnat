@@ -4,7 +4,8 @@
 import { Bank, Channel, Entry, Local, SOUND, SYNTH, localAll, publishedBank } from '../audio/bank';
 
 export type SfxName = 'roar' | 'thunder' | 'cannon' | 'splash' | 'hit' | 'clang' | 'sink' | 'coin' | 'glass' | 'click' | 'bell' | 'creak' | 'gull' | 'treasure' | 'plunge'
-  | 'whistle' | 'explosion' | 'mast' | 'steam' | 'tick' | 'bottleThrow' | 'bottleSplash' | 'slam' | 'cardHover' | 'cardPlay' | 'cardDeal' | 'denied' | 'seal' | 'hourglass' | 'paper';
+  | 'whistle' | 'explosion' | 'mast' | 'steam' | 'tick' | 'bottleThrow' | 'bottleSplash' | 'slam' | 'cardHover' | 'cardPlay' | 'cardDeal' | 'denied' | 'seal' | 'hourglass' | 'paper'
+  | 'strike' | 'salvo' | 'greatblast' | 'fuse' | 'cataclysm' | 'gulp' | 'deep' | 'geyser' | 'hush' | 'crush' | 'grasp' | 'rend' | 'maw';
 export type MusicName = 'musicHome' | 'musicBattle' | 'musicTense';
 export type Volumes = Record<'master' | Channel, number>;
 const VOL0: Volumes = { master: 0.8, music: 0.6, sfx: 0.9, ambience: 0.8, ui: 0.8 };
@@ -198,10 +199,156 @@ export class Sfx {
     o.start(t); o.stop(t + dur + 0.05);
   }
 
+  /* ---------- the great blasts, built up from several recordings at once ---------- */
+  private hall: AudioBuffer | null = null;
+  /** Where a great blast is mixed: many layers pressed together softly, which keeps them loud without
+   *  breaking up and gives the deep ones overtones a laptop's small speakers can play, and a wide echo off the water. Let go of once it has died away. */
+  private stage(wet: number, secs: number): GainNode {
+    const c = this.ctx!, bus = c.createGain(), lim = c.createWaveShaper(), up = c.createGain();
+    // (The curve covers inputs of ±1: the drive before it brings the loudest moments, about ±4, into that range.)
+    const curve = new Float32Array(2049);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 1024) - 1) * 4 * 1.15);
+    lim.curve = curve; lim.oversample = '2x'; bus.gain.value = 0.25;
+    up.gain.value = 1.75;
+    bus.connect(lim).connect(up).connect(this.ch.sfx);
+    if (wet > 0) {
+      if (!this.hall) {
+        const n = Math.round(c.sampleRate * 3.2);
+        this.hall = c.createBuffer(2, n, c.sampleRate);
+        for (let s = 0; s < 2; s++) { const d = this.hall.getChannelData(s); let low = 0; for (let i = 0; i < n; i++) { const u = i / n; low += (Math.random() * 2 - 1 - low) * (0.5 - 0.44 * u); d[i] = low * (1 - u) ** 3; } }
+      }
+      const echo = c.createConvolver(), g = c.createGain();
+      echo.buffer = this.hall; g.gain.value = wet;
+      bus.connect(echo).connect(g).connect(lim);
+    }
+    setTimeout(() => { bus.disconnect(); up.disconnect(); }, secs * 1000);
+    return bus;
+  }
+  /** One recording as a layer: `at` seconds from now, slower is deeper; `len` cuts it short with a fade. */
+  private layer(dest: AudioNode, id: string, at: number, gain: number, rate = 1, len?: number) {
+    const b = this.buf[id];
+    if (!b || this.silent.has(id)) return;
+    const c = this.ctx!, t = c.currentTime + at, s = c.createBufferSource(), g = c.createGain(), dur = Math.min(len ?? 99, b.duration / rate);
+    s.buffer = b; s.playbackRate.value = rate;
+    g.gain.setValueAtTime(gain, t); g.gain.setValueAtTime(gain, t + dur * 0.6); g.gain.linearRampToValueAtTime(0, t + dur);
+    s.connect(g).connect(dest); s.start(t); s.stop(t + dur + 0.05);
+  }
+  private great(name: SfxName): boolean {
+    const t = this.ctx!.currentTime, R = (a: number, b: number) => a + Math.random() * (b - a);
+    switch (name) {
+      // The ball going through her side: short and dry, so what follows is the bigger sound.
+      case 'strike': { const b = this.stage(0, 2); this.layer(b, 'cannon', 0, 0.45, 1.5, 0.4); this.layer(b, 'mast', 0, 0.5, 1.1, 0.7); return true; }
+      case 'salvo': { const b = this.stage(0.08, 5), r = R(0.95, 1.3); this.layer(b, 'cannon', 0, 0.32, r, 1); this.layer(b, 'plunge', 0, 0.2, r * 1.1, 0.7); this.noise(b, t, 0.12, 0.3, 'highpass', 2500, 5000); return true; }
+      case 'greatblast': {
+        const b = this.stage(0.22, 11);
+        this.ducking(0.15, 2.6);
+        this.noise(b, t, 0.16, 0.9, 'highpass', 1600, 5200); this.noise(b, t, 1.1, 0.7, 'lowpass', 5200, 220);
+        this.layer(b, 'cannon', 0, 1, 0.72); this.layer(b, 'plunge', 0, 0.9, 0.7); this.layer(b, 'hit', 0.03, 0.8, 0.8);
+        this.tone(b, t, 78, 25, 2.6, 0.9); this.layer(b, 'thunder', 0.25, 0.6, 0.8, 5.5);
+        this.layer(b, 'mast', 0.42, 0.5, 0.9); this.layer(b, 'mast', 0.95, 0.35, 0.75);
+        for (let i = 0; i < 12; i++) this.noise(b, t + R(0.5, 2.6), 0.05, R(0.05, 0.16), 'bandpass', 2600, 1300, 4);
+        return true;
+      }
+      // The breath before it: everything else falls away and a rush of air swells up, cut off dead.
+      case 'fuse': {
+        const c = this.ctx!, b = this.stage(0, 2.5), len = 0.88, src = c.createBufferSource(), flt = c.createBiquadFilter(), g = c.createGain();
+        this.ducking(0.04, 4.2);
+        src.buffer = this.noiseBuf; src.loop = true; flt.type = 'bandpass'; flt.Q.value = 1.1;
+        flt.frequency.setValueAtTime(180, t); flt.frequency.exponentialRampToValueAtTime(2600, t + len);
+        g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.75, t + len); g.gain.linearRampToValueAtTime(0, t + len + 0.03);
+        src.connect(flt).connect(g).connect(b); src.start(t); src.stop(t + len + 0.05);
+        const o = c.createOscillator(), og = c.createGain();
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(38, t); o.frequency.exponentialRampToValueAtTime(150, t + len);
+        og.gain.setValueAtTime(0.001, t); og.gain.exponentialRampToValueAtTime(0.22, t + len); og.gain.linearRampToValueAtTime(0, t + len + 0.03);
+        o.connect(og).connect(b); o.start(t); o.stop(t + len + 0.05);
+        this.layer(b, 'creak', 0.05, 0.9, 0.7, 0.8);
+        return true;
+      }
+      case 'cataclysm': {
+        const b = this.stage(0.3, 14);
+        this.noise(b, t, 0.2, 1, 'highpass', 1400, 6000); this.noise(b, t, 1.8, 0.9, 'lowpass', 6500, 160);
+        this.layer(b, 'cannon', 0, 1, 0.6); this.layer(b, 'plunge', 0, 1, 0.55); this.layer(b, 'hit', 0.02, 0.9, 0.65);
+        this.tone(b, t, 92, 20, 3.8, 1); this.tone(b, t + 0.45, 60, 22, 2.8, 0.4);
+        // The second shock, as the pressure wave comes home, then thunder rolling away over the sea.
+        this.layer(b, 'cannon', 0.45, 0.6, 0.5); this.layer(b, 'hit', 0.5, 0.35, 0.5);
+        this.layer(b, 'thunder', 0.3, 0.6, 0.65, 8);
+        for (const [at, r] of [[0.35, 0.8], [0.8, 0.65], [1.5, 0.85]]) this.layer(b, 'mast', at, 0.55, r);
+        for (let i = 0; i < 22; i++) this.noise(b, t + R(0.6, 3.8), 0.05, R(0.05, 0.16), 'bandpass', 2600, 1300, 4);
+        return true;
+      }
+      // The Kraken. An arm across her deck: a wet weight, and timber under it.
+      case 'crush': {
+        const b = this.stage(0.12, 5);
+        this.layer(b, 'plunge', 0, 0.8, 0.75); this.layer(b, 'mast', 0, 0.9, 0.8); this.layer(b, 'cannon', 0, 0.45, 0.5, 0.9); this.tone(b, t, 74, 30, 0.7, 0.7);
+        return true;
+      }
+      // The arms close: a groan from below, hide sliding on wood, and her whole frame complaining. It stops short.
+      case 'grasp': {
+        const c = this.ctx!, b = this.stage(0.1, 4), len = 1.6;
+        this.ducking(0.04, 4.4);
+        for (const [f0, f1, a, type] of [[38, 66, 0.75, 'sine'], [57, 99, 0.2, 'sawtooth']] as const) {
+          const o = c.createOscillator(), g = c.createGain(), wob = c.createOscillator(), wg = c.createGain();
+          o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+          wob.frequency.value = 7; wg.gain.value = 5; wob.connect(wg).connect(o.frequency); wob.start(t); wob.stop(t + len + 0.05);
+          g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(a, t + len * 0.8); g.gain.linearRampToValueAtTime(0, t + len);
+          o.connect(g).connect(b); o.start(t); o.stop(t + len + 0.05);
+        }
+        for (const [at, r, a] of [[0.1, 0.8, 0.8], [0.5, 0.62, 1], [0.85, 0.72, 1.1], [1.15, 0.9, 1.2]]) this.layer(b, 'creak', at, a, r, len - at);
+        for (const at of [0.7, 1.05, 1.3]) this.layer(b, 'mast', at, 0.4, R(1, 1.3), Math.min(0.35, len - at));
+        this.noise(b, t + 0.1, 1.3, 0.16, 'bandpass', 260, 900, 1.5);
+        return true;
+      }
+      // She breaks: a tree felled a hundred times over, and the beast's own voice under it.
+      case 'rend': {
+        const b = this.stage(0.28, 9);
+        this.noise(b, t, 0.14, 1, 'highpass', 1500, 5200);
+        this.layer(b, 'mast', 0, 1.3, 0.68); this.layer(b, 'mast', 0.05, 1, 0.95); this.layer(b, 'mast', 0.24, 0.8, 0.55); this.layer(b, 'mast', 0.5, 0.5, 0.8);
+        this.layer(b, 'cannon', 0, 0.75, 0.55, 1.6); this.layer(b, 'plunge', 0, 0.7, 0.6); this.tone(b, t, 88, 26, 1.5, 0.9);
+        this.tone(b, t + 0.12, 74, 39, 2.3, 0.5, 'sawtooth'); this.tone(b, t + 0.12, 111, 57, 2, 0.22, 'square'); this.noise(b, t + 0.12, 2.1, 0.4, 'lowpass', 620, 110);
+        return true;
+      }
+      // And the sea shuts over the place.
+      case 'maw': {
+        const b = this.stage(0.32, 11);
+        this.layer(b, 'plunge', 0, 1.3, 0.5); this.layer(b, 'plunge', 0.04, 0.9, 0.85); this.layer(b, 'cannon', 0, 0.8, 0.45); this.layer(b, 'plunge', 0.4, 0.6, 0.6);
+        this.tone(b, t, 82, 20, 3, 1); this.noise(b, t, 1.9, 0.8, 'lowpass', 3400, 150); this.noise(b, t + 0.35, 2.4, 0.35, 'bandpass', 2600, 600, 0.5);
+        for (let i = 0; i < 18; i++) { const f = R(120, 330); this.tone(b, t + R(0.9, 3), f, f * 1.8, 0.08, R(0.05, 0.16)); }
+        return true;
+      }
+      // The music falls away and nothing takes its place.
+      case 'hush': this.ducking(0.04, 4.6); return true;
+      // Something huge coming up from below: a groan that climbs, and water beginning to boil.
+      case 'deep': {
+        const c = this.ctx!, b = this.stage(0, 2.5), len = 0.92;
+        this.ducking(0.04, 4.6);
+        for (const [f0, f1, a, type] of [[30, 84, 0.9, 'sine'], [45, 128, 0.35, 'sawtooth']] as const) {
+          const o = c.createOscillator(), g = c.createGain();
+          o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+          g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(a, t + len); g.gain.linearRampToValueAtTime(0, t + len + 0.03);
+          o.connect(g).connect(b); o.start(t); o.stop(t + len + 0.05);
+        }
+        for (let i = 0; i < 16; i++) { const at = len * Math.sqrt((i + 1) / 17), f = R(160, 420); this.tone(b, t + at, f, f * 1.9, 0.07, 0.1 + 0.25 * i / 16); }
+        this.layer(b, 'creak', 0.1, 0.9, 0.55, 0.8);
+        return true;
+      }
+      // The sea bursting open: a blow from underneath, then a roar of falling water.
+      case 'geyser': {
+        const b = this.stage(0.25, 9);
+        this.layer(b, 'plunge', 0, 1.2, 0.6); this.layer(b, 'plunge', 0.05, 0.8, 0.95); this.layer(b, 'cannon', 0, 0.8, 0.5);
+        this.tone(b, t, 100, 26, 1.6, 1); this.noise(b, t, 1.5, 0.9, 'bandpass', 700, 3400, 0.5); this.noise(b, t + 0.5, 2.6, 0.5, 'bandpass', 3000, 700, 0.5);
+        this.layer(b, 'mast', 0.1, 0.5, 0.7);
+        return true;
+      }
+      case 'gulp': { const b = this.stage(0.2, 7); this.layer(b, 'plunge', 0, 0.75, 0.5); this.noise(b, t, 1.8, 0.3, 'lowpass', 1400, 150); return true; }
+    }
+    return false;
+  }
+
   play(name: SfxName) {
     if (!this.ctx || this.muted || this.silent.has(name)) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const t = this.ctx.currentTime, jitter = (a: number) => 1 - a + Math.random() * 2 * a;
+    if (this.great(name)) return;
     if (name === 'explosion' || name === 'roar') this.ducking(0.35, 1.5);
     // Recorded sounds first.
     if (name === 'thunder' && this.has('thunder')) {

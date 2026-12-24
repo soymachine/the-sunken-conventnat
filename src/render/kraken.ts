@@ -74,6 +74,9 @@ void main() {
 const V = () => new THREE.Vector3();
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
+/** Where an arm takes hold: `x` along the hull of `hull` (its own frame, the waterline at 0), half her beam and height. */
+export interface Grip { hull: THREE.Object3D; x: number; beam: number; high: number }
+
 interface Arm {
   skin: THREE.Mesh; cups: THREE.InstancedMesh; sea: { value: number };
   /** Where it breaks the water, and the way out from the middle of the patch. */
@@ -81,6 +84,8 @@ interface Arm {
   /** Its own habits: phase, length, girth, which way it coils (in over the prey, or out) and how tightly. */
   ph: number; len: number; girth: number; coil: 1 | -1; turns: number;
   up: number; aim: THREE.Vector3 | null; t0: number; done?: () => void;
+  /** What it is wound round, how far it has closed on it (0 to 1), and how long it waits before it moves. */
+  grip?: Grip; hold: number; late: number;
 }
 
 export class Kraken {
@@ -88,7 +93,9 @@ export class Kraken {
   private arms: Arm[] = [];
   private rise = 0;
   private want = 0;
-  private center = new THREE.Vector3();
+  /** Seconds the arms have been closing on a ship; null when they hold none. */
+  private closing: number | null = null;
+  center = new THREE.Vector3();
   private time = { value: 0 };
   // The curve of the arm now being drawn: its points, its way along, the side that grips, and its girth.
   private P = Array.from({ length: RINGS + 1 }, V);
@@ -117,7 +124,7 @@ export class Kraken {
       // They move every frame: their bounds are not worth keeping.
       skin.frustumCulled = cups.frustumCulled = false;
       this.group.add(skin, cups);
-      this.arms.push({ skin, cups, sea, base: V(), ang: 0, ph: i * 1.9, len: [4.9, 4.1, 5.2, 4.3, 4.7, 3.9][i], girth: [0.27, 0.23, 0.28, 0.24, 0.26, 0.22][i], coil: i % 3 === 1 ? 1 : -1, turns: [7.0, 7.9, 6.4, 8.3, 7.2, 7.6][i], up: 0, aim: null, t0: 0 });
+      this.arms.push({ skin, cups, sea, base: V(), ang: 0, ph: i * 1.9, len: [4.9, 4.1, 5.2, 4.3, 4.7, 3.9][i], girth: [0.27, 0.23, 0.28, 0.24, 0.26, 0.22][i], coil: i % 3 === 1 ? 1 : -1, turns: [7.0, 7.9, 6.4, 8.3, 7.2, 7.6][i], up: 0, aim: null, hold: 0, late: 0, t0: 0 });
     }
     this.group.visible = false;
   }
@@ -147,6 +154,47 @@ export class Kraken {
     const best = this.arms.reduce((b, a) => (reach(a) < reach(b) ? a : b));
     best.done?.();
     return new Promise((res) => { best.aim = target.clone(); best.t0 = performance.now(); best.done = res; });
+  }
+
+  /** The arms close on a ship: each grip goes to the nearest arm still free, one after another. */
+  grasp(grips: Grip[]) {
+    this.closing = 0;
+    const free = new Set(this.arms), at = V();
+    grips.forEach((g, i) => {
+      g.hull.updateWorldMatrix(true, false);
+      at.set(g.x, 0, 0).applyMatrix4(g.hull.matrixWorld);
+      let best: Arm | null = null;
+      for (const a of free) if (!best || a.base.distanceToSquared(at) < best.base.distanceToSquared(at)) best = a;
+      if (best) { free.delete(best); best.grip = g; best.late = i * 0.07; }
+    });
+  }
+  /** They let go, and go back to swaying. */
+  release() { this.closing = null; }
+  /** Let go at once: a new battle. */
+  drop() { this.closing = null; for (const a of this.arms) { a.grip = undefined; a.hold = 0; } }
+
+  /** Wind the arm round what it holds: out of the water and over her side, then round and round the hull. */
+  private wind(a: Arm, t: number) {
+    const { P, G } = this, g = a.grip!, m = g.hull.matrixWorld, NECK = 0.36, turns = 1.2;
+    g.hull.updateWorldMatrix(true, false);
+    const near = g.hull.worldToLocal(a.base.clone()).z >= 0 ? 1 : -1, out = Math.sign(g.x) || 1;
+    const p = V(), axis = V(), start = V(), c1 = a.base.clone().setY(1.25), c2 = V();
+    const ring = (f: number, girth: number, into: THREE.Vector3) => {
+      const th = 0.1 + f * turns * Math.PI * 2, squeeze = 1 + 0.05 * Math.sin(t * 5 + a.ph - f * 6);
+      return into.set(g.x + out * 0.42 * f, g.high * 0.42 + (g.high * 0.62 + girth * 0.85) * Math.sin(th) * squeeze, near * (g.beam + girth * 0.8) * Math.cos(th) * squeeze).applyMatrix4(m);
+    };
+    ring(0, this.R[Math.round(NECK * RINGS)], start);
+    c2.set(g.x, g.high + 0.25, near * (g.beam + 0.75)).applyMatrix4(m);
+    for (let i = 0; i <= RINGS; i++) {
+      const u = i / RINGS, k = smooth(a.hold * 1.6 - 0.6 * u);
+      if (k <= 0) continue;
+      if (u < NECK) {
+        const s = u / NECK, r = 1 - s;
+        p.set(0, 0, 0).addScaledVector(P[0], r * r * r).addScaledVector(c1, 3 * r * r * s).addScaledVector(c2, 3 * r * s * s).addScaledVector(start, s * s * s);
+      } else ring((u - NECK) / (1 - NECK), this.R[i], p);
+      axis.set(g.x, g.high * 0.42, 0).applyMatrix4(m).sub(p).normalize();
+      P[i].lerp(p, k); G[i].lerp(axis, k);
+    }
   }
 
   /** Work out where the arm lies now. */
@@ -187,6 +235,7 @@ export class Kraken {
         G[i].lerp(new THREE.Vector3(0, -1, 0), k);
       }
     }
+    if (a.grip && a.hold > 0) this.wind(a, t);
     // The way along, from the points themselves, and the gripping side squared up to it.
     for (let i = 0; i <= RINGS; i++) {
       T[i].subVectors(P[Math.min(RINGS, i + 1)], P[Math.max(0, i - 1)]).normalize();
@@ -234,6 +283,7 @@ export class Kraken {
     this.group.visible = this.rise > 0.02;
     if (!this.group.visible) return;
     this.time.value = t;
+    if (this.closing !== null) this.closing += dt;
     this.arms.forEach((a, i) => {
       // One after another out of the deep.
       a.up = smooth(this.rise * 1.45 - 0.09 * i);
@@ -241,6 +291,10 @@ export class Kraken {
         const e = (performance.now() - a.t0) / 1000;
         if (e >= LAND && a.done) { a.done(); a.done = undefined; }
         if (e >= END) a.aim = null;
+      }
+      if (a.grip) {
+        a.hold = this.closing !== null ? Math.max(a.hold, Math.min(1, (this.closing - a.late) / 0.95)) : a.hold - dt / 1.1;
+        if (a.hold <= 0 && this.closing === null) { a.grip = undefined; a.hold = 0; }
       }
       a.sea.value = calm ? 0 : waveH(a.base.x, a.base.z, t);
       this.curve(a, calm ? a.ph : t);

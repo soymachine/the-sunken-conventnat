@@ -104,6 +104,7 @@ export async function mountBlast(host: HTMLElement) {
     ]);
   };
   const blastCtl = () => wire(host.querySelector('#blastCtl')!, ([
+    ['style', 'Estilo (enemigo)', 0, 5, 1, '0: zoom y una explosión. 1: explosiones en cadena. 2: cada vez una distinta de estas tres. 3: partida en dos. 4: lanzada por el mar. 5: reguero de pólvora.'],
     ['delay', 'Retraso explosión (s)', 0, 1.5, 0.05, 'Segundos entre el impacto de la bala y la explosión.'],
     ['sinkDelay', 'Retraso hundimiento (s)', 0, 2, 0.05, 'Segundos entre el impacto y el comienzo del hundimiento.'],
     ['scale', 'Tamaño', 0.4, 2, 0.05, 'Bola de fuego y humo.'],

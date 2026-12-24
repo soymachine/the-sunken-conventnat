@@ -41,6 +41,7 @@ uniform vec3 uColor, uTint, uLight;
 uniform float uTintAmt, uAlpha, uUseMap, uReveal;
 uniform sampler2D uMap;
 uniform vec4 uClip;
+uniform vec2 uCut;        // broken in two: which half is kept (−1 stern, 1 bow, 0 whole) and how hot the break glows
 uniform vec3 uDeck;       // the band of heights decks lie in (low, high, in the model's own units) and on/off
 uniform vec3 uDeckColor;
 uniform vec4 uBand;       // a painted strake on the hull's side: low, high, top of the wale above it, on/off
@@ -61,6 +62,12 @@ void main() {
     float h = 0.55 * speck + 0.45 * clamp(vRoot.y * 2.2, 0.0, 1.0);
     if (h > uReveal) discard;
     glow = smoothstep(uReveal - 0.12, uReveal, h);
+  }
+  if (uCut.x != 0.0) {
+    // A ragged break amidships, in steps like snapped planking, its edge still burning.
+    float jag = 0.05 * fract(sin(dot(floor(vRoot.yz * 38.0), vec2(12.99, 78.23))) * 43758.5) - 0.025, off = (vRoot.x - jag) * uCut.x;
+    if (off < 0.0) discard;
+    glow = max(glow, smoothstep(0.07, 0.0, off) * uCut.y);
   }
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
@@ -114,7 +121,7 @@ void main() {
 export function inkMaterial(color: number, flutter = 0, map: THREE.Texture | null = null): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
-    uniforms: { uBand: { value: new THREE.Vector4(0, 0, 0, 0) }, uBandColor: { value: new THREE.Color(0xb07a38) }, uWaleColor: { value: new THREE.Color(0x2e2116) }, uToRoot: { value: new THREE.Matrix4() }, uDeck: { value: new THREE.Vector3(0, 0, 0) }, uDeckColor: { value: new THREE.Color(0x8a6a42) }, uColor: { value: new THREE.Color(color) }, uTint: { value: new THREE.Color(0xd9a441) }, uTintAmt: { value: 0 }, uAlpha: { value: 1 }, uReveal: { value: 1 }, uLight: { value: LIGHT }, uTime: time, uFlutter: { value: flutter }, uMap: { value: map }, uUseMap: { value: map ? 1 : 0 }, uClip: { value: new THREE.Vector4(0, 0, -1, -1) } },
+    uniforms: { uBand: { value: new THREE.Vector4(0, 0, 0, 0) }, uBandColor: { value: new THREE.Color(0xb07a38) }, uWaleColor: { value: new THREE.Color(0x2e2116) }, uToRoot: { value: new THREE.Matrix4() }, uDeck: { value: new THREE.Vector3(0, 0, 0) }, uDeckColor: { value: new THREE.Color(0x8a6a42) }, uColor: { value: new THREE.Color(color) }, uTint: { value: new THREE.Color(0xd9a441) }, uTintAmt: { value: 0 }, uAlpha: { value: 1 }, uReveal: { value: 1 }, uLight: { value: LIGHT }, uTime: time, uFlutter: { value: flutter }, uMap: { value: map }, uUseMap: { value: map ? 1 : 0 }, uClip: { value: new THREE.Vector4(0, 0, -1, -1) }, uCut: { value: new THREE.Vector2(0, 0) } },
   });
 }
 
