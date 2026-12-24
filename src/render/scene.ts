@@ -1864,7 +1864,15 @@ export class SeaScene {
     const f = this.finale, green: [number, number, number] = [0.14, 0.72, 0.55], k = 0.8 + o.len * 0.1;
     // Hauled in until the middle of her lies in the Kraken's patch.
     const D = new THREE.Vector3(Math.cos(o.yaw), 0, -Math.sin(o.yaw)), off = this.kraken.center.clone().sub(o.pos).setY(0), way = off.dot(D);
-    const to = o.pos.clone().addScaledVector(D, way - Math.max(-0.35, Math.min(0.35, way))).addScaledVector(off.clone().addScaledVector(D, -way), 0.45);
+    const along = way - Math.max(-0.35, Math.min(0.35, way)), side = off.clone().addScaledVector(D, -way);
+    // Never through another ship: she is hauled only as far as there is open water.
+    const squares = (q: ShipObj, at: THREE.Vector3) => Array.from({ length: q.len }, (_, i) => { const k = i - (q.len - 1) / 2; return new THREE.Vector3(at.x + Math.cos(q.yaw) * k, 0, at.z - Math.sin(q.yaw) * k); });
+    const others = [...this.ships.values()].filter((q) => q !== o && q.side === o.side && q.state === 'afloat').flatMap((q) => squares(q, q.pos));
+    const clear = (at: THREE.Vector3) => squares(o, at).every((a) => others.every((c) => Math.max(Math.abs(a.x - c.x), Math.abs(a.z - c.z)) > 0.9));
+    const to = o.pos.clone();
+    for (let i = 1; i <= 20; i++) { const at = o.pos.clone().addScaledVector(D, along * i / 20); if (!clear(at)) break; to.copy(at); }
+    const aside = to.clone().addScaledVector(side, 0.45);
+    if (clear(aside)) to.copy(aside);
     o.abyss = { t0: performance.now(), from: o.pos.clone(), to, broken: false };
     o.state = 'sinking';
     const foot = (o.foot ??= this.footprint(o)), n = o.len <= 2 ? 4 : o.len === 3 ? 5 : 6, grips: Grip[] = [];
