@@ -1121,6 +1121,19 @@ export class SeaScene {
         this.glints.push(b);
       }
     }
+    // The Spymaster's soundings: a buoy off the end of the line (east of a row, north of a column) carries the count
+    // for as long as the line stays tinted (see refresh in main.ts).
+    if (side === 'enemy') for (const sd of p.soundings ?? []) {
+      if (round - sd.round > 1) continue;
+      const at = cellCenter(sd.axis === 'row' ? { side, x: N - 1, y: sd.i } : { side, x: sd.i, y: 0 }), b = buoy(String(sd.count));
+      b.position.set(at.x + (sd.axis === 'row' ? 0.7 : 0), 0.05, at.z - (sd.axis === 'row' ? 0 : 1.1));
+      b.scale.setScalar(1.5);
+      // On the chart's frame, clear of the squares and of the enemy's panel, with a sign large enough to read.
+      const sign = (b.userData.inner as THREE.Group).children.find((c) => (c as THREE.Sprite).isSprite)!;
+      sign.scale.setScalar(1.05); sign.position.y = 1.1;
+      this.marks.add(b);
+      this.glints.push(b);
+    }
     this.seas[side].setBoxes(boxes);
     fogs.forEach((f, fi) => {
       const at = cellCenter({ side, x: f.x, y: f.y });
