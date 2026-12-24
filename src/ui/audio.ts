@@ -5,7 +5,7 @@ import { Bank, Channel, Entry, Local, SOUND, SYNTH, localAll, publishedBank } fr
 
 export type SfxName = 'roar' | 'thunder' | 'cannon' | 'splash' | 'hit' | 'clang' | 'sink' | 'coin' | 'glass' | 'click' | 'bell' | 'creak' | 'gull' | 'treasure' | 'plunge'
   | 'whistle' | 'explosion' | 'mast' | 'steam' | 'tick' | 'bottleThrow' | 'bottleSplash' | 'slam' | 'cardHover' | 'cardPlay' | 'cardDeal' | 'denied' | 'seal' | 'hourglass' | 'paper'
-  | 'strike' | 'salvo' | 'greatblast' | 'fuse' | 'cataclysm' | 'gulp';
+  | 'strike' | 'salvo' | 'greatblast' | 'fuse' | 'cataclysm' | 'gulp' | 'deep' | 'geyser' | 'hush';
 export type MusicName = 'musicHome' | 'musicBattle' | 'musicTense';
 export type Volumes = Record<'master' | Channel, number>;
 const VOL0: Volumes = { master: 0.8, music: 0.6, sfx: 0.9, ambience: 0.8, ui: 0.8 };
@@ -274,6 +274,30 @@ export class Sfx {
         this.layer(b, 'thunder', 0.3, 0.6, 0.65, 8);
         for (const [at, r] of [[0.35, 0.8], [0.8, 0.65], [1.5, 0.85]]) this.layer(b, 'mast', at, 0.55, r);
         for (let i = 0; i < 22; i++) this.noise(b, t + R(0.6, 3.8), 0.05, R(0.05, 0.16), 'bandpass', 2600, 1300, 4);
+        return true;
+      }
+      // The music falls away and nothing takes its place.
+      case 'hush': this.ducking(0.04, 4.6); return true;
+      // Something huge coming up from below: a groan that climbs, and water beginning to boil.
+      case 'deep': {
+        const c = this.ctx!, b = this.stage(0, 2.5), len = 0.92;
+        this.ducking(0.04, 4.6);
+        for (const [f0, f1, a, type] of [[30, 84, 0.9, 'sine'], [45, 128, 0.35, 'sawtooth']] as const) {
+          const o = c.createOscillator(), g = c.createGain();
+          o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+          g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(a, t + len); g.gain.linearRampToValueAtTime(0, t + len + 0.03);
+          o.connect(g).connect(b); o.start(t); o.stop(t + len + 0.05);
+        }
+        for (let i = 0; i < 16; i++) { const at = len * Math.sqrt((i + 1) / 17), f = R(160, 420); this.tone(b, t + at, f, f * 1.9, 0.07, 0.1 + 0.25 * i / 16); }
+        this.layer(b, 'creak', 0.1, 0.9, 0.55, 0.8);
+        return true;
+      }
+      // The sea bursting open: a blow from underneath, then a roar of falling water.
+      case 'geyser': {
+        const b = this.stage(0.25, 9);
+        this.layer(b, 'plunge', 0, 1.2, 0.6); this.layer(b, 'plunge', 0.05, 0.8, 0.95); this.layer(b, 'cannon', 0, 0.8, 0.5);
+        this.tone(b, t, 100, 26, 1.6, 1); this.noise(b, t, 1.5, 0.9, 'bandpass', 700, 3400, 0.5); this.noise(b, t + 0.5, 2.6, 0.5, 'bandpass', 3000, 700, 0.5);
+        this.layer(b, 'mast', 0.1, 0.5, 0.7);
         return true;
       }
       case 'gulp': { const b = this.stage(0.2, 7); this.layer(b, 'plunge', 0, 0.75, 0.5); this.noise(b, t, 1.8, 0.3, 'lowpass', 1400, 150); return true; }

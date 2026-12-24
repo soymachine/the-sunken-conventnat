@@ -5,16 +5,18 @@ import * as THREE from 'three';
 import { NOISE, noiseTexture } from './noise';
 
 const BALL_V = /* glsl */ `
-uniform float uSize;
+uniform float uSize, uPull;
 varying vec2 vP;
 void main() {
   vP = position.xy * 2.0;
   vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
   mv.xy += position.xy * 2.0 * uSize;
   gl_Position = projectionMatrix * mv;
+  // Water stands behind what it throws up but in front of the sea: its depth is taken a little nearer the eye.
+  if (uPull > 0.0) { vec4 c = projectionMatrix * (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0) + vec4(0.0, 0.0, uPull, 0.0)); gl_Position.z = c.z / c.w * gl_Position.w; }
 }`;
 const BALL_F = /* glsl */ `
-uniform float uAge, uSeed, uSoot;
+uniform float uAge, uSeed, uSoot, uWater;
 varying vec2 vP;
 ${NOISE}
 float fbm(vec2 p) { return 0.52 * noise(p) + 0.28 * noise(p * 2.1 + 7.3) + 0.2 * noise(p * 4.3 + 3.1); }
@@ -29,7 +31,7 @@ void main() {
   // At the end holes open in it and it comes apart.
   float lim = 0.78 - 0.95 * smoothstep(0.5, 1.0, uAge);
   float a = smoothstep(lim, lim - 0.07, edge);
-  if (a < 0.01) discard;
+  if (a < 0.01 && uWater < 0.5) discard;
   float heat = 1.12 - uAge * (1.25 + uSoot) - r * 0.42 + (n - 0.5) * 1.5;
   // Soot, lit from the upper left and hatched like the engravings.
   float lump = fbm(q * 0.9 + w * 2.4 - vP * uAge * 1.2 + vec2(0.16, -0.16)) - n;
@@ -41,6 +43,16 @@ void main() {
   if (heat > 0.5) c = vec3(2.3, 0.95, 0.14);
   if (heat > 0.72) c = vec3(3.2, 2.1, 0.6);
   if (heat > 0.95) c = vec3(4.2, 3.7, 2.4);
+  // The same billows as water: foam where it is young, bottle green in the hollows.
+  if (uWater > 0.5) {
+    // Drawn in upright strokes, as spray hangs and falls: torn at the top, bright above and in shadow beneath.
+    float lean = vP.x * (1.0 - 0.35 * vP.y), stroke = noise(vec2(lean * 8.0 + n * 2.0 + uSeed * 90.0 + 20.0, vP.y * 1.5 + uAge * 3.0 + 20.0));
+    float ragged = length(vP * vec2(1.12, 0.95)) + (stroke - 0.5) * (0.35 + 0.35 * max(0.0, vP.y)) + (n - 0.5) * 0.7;
+    a = smoothstep(lim, lim - 0.08, ragged) * (1.0 - 0.25 * uAge);
+    if (a < 0.01) discard;
+    float shade = 0.6 + 0.4 * vP.y - 0.15 * vP.x + (stroke - 0.5) * 0.7 + (n - 0.5) * 0.9 - uAge * 0.12;
+    c = shade > 0.62 ? vec3(1.08, 1.03, 0.9) : shade > 0.42 ? vec3(0.72, 0.76, 0.66) : shade > 0.24 ? vec3(0.4, 0.5, 0.45) : vec3(0.19, 0.29, 0.27);
+  }
   gl_FragColor = vec4(c, a);
   #include <colorspace_fragment>
 }`;
@@ -68,25 +80,25 @@ void main() {
   #include <colorspace_fragment>
 }`;
 const GLOW_F = /* glsl */ `
-uniform float uAmt;
+uniform float uAmt; uniform vec3 uCol;
 varying vec2 vP;
 void main() {
   float k = max(0.0, 1.0 - length(vP));
-  gl_FragColor = vec4(vec3(1.0, 0.42, 0.1) * k * k * k * uAmt, 1.0);
+  gl_FragColor = vec4(uCol * k * k * k * uAmt, 1.0);
   #include <colorspace_fragment>
 }`;
 const VEIL_F = /* glsl */ `
 uniform float uDark; uniform vec3 uFlash;
 void main() { gl_FragColor = vec4(vec3(0.006, 0.008, 0.012) * uDark + uFlash, uDark); }`;
 
-interface Ball { m: THREE.Mesh; u: Record<string, THREE.IUniform>; wait: number; age: number; dur: number; size: number; rise: number; on: boolean }
+interface Ball { m: THREE.Mesh; u: Record<string, THREE.IUniform>; wait: number; age: number; dur: number; size: number; rise: number; fall: number; on: boolean }
 interface Ring { m: THREE.Mesh; u: Record<string, THREE.IUniform>; age: number; dur: number; to: number; on: boolean }
 
 export class Finale {
   group = new THREE.Group();
   private balls: Ball[] = [];
   private rings: Ring[] = [];
-  private glow: THREE.Mesh; private glowU = { uAmt: { value: 0 } };
+  private glow: THREE.Mesh; private glowU = { uAmt: { value: 0 }, uCol: { value: new THREE.Color() } };
   private veil: THREE.Mesh; private veilU = { uDark: { value: 0 }, uFlash: { value: new THREE.Color(0, 0, 0) } };
   private fire = 0; private fireFade = 1;
   private flash = 0;
@@ -107,18 +119,21 @@ export class Finale {
       const u = { uNoise: noise, uAge: { value: 0 }, uSeed: { value: Math.random() }, uR: { value: 1 } };
       this.rings.push({ m: add(flat, new THREE.ShaderMaterial({ ...base, uniforms: u, vertexShader: FLAT_V, fragmentShader: RING_F }), 22), u, age: 0, dur: 1, to: 1, on: false });
     }
-    for (let i = 0; i < 26; i++) {
-      const u = { uNoise: noise, uAge: { value: 0 }, uSeed: { value: Math.random() }, uSize: { value: 1 }, uSoot: { value: 0 } };
-      this.balls.push({ m: add(quad, new THREE.ShaderMaterial({ ...base, uniforms: u, vertexShader: BALL_V, fragmentShader: BALL_F }), 24), u, wait: 0, age: 0, dur: 1, size: 1, rise: 0, on: false });
+    for (let i = 0; i < 34; i++) {
+      const u = { uNoise: noise, uAge: { value: 0 }, uSeed: { value: Math.random() }, uSize: { value: 1 }, uSoot: { value: 0 }, uWater: { value: 0 }, uPull: { value: 0 } };
+      this.balls.push({ m: add(quad, new THREE.ShaderMaterial({ ...base, uniforms: u, vertexShader: BALL_V, fragmentShader: BALL_F }), 24), u, wait: 0, age: 0, dur: 1, size: 1, rise: 0, fall: 0, on: false });
     }
   }
 
-  /** A billow of fire: `size` is its full radius, `rise` how fast it climbs, `soot` how soon it turns to smoke. */
-  ball(at: THREE.Vector3, size: number, dur: number, o: { wait?: number; rise?: number; soot?: number } = {}) {
+  /** A billow of fire: `size` is its full radius, `rise` how fast it climbs, `soot` how soon it turns to smoke.
+   *  `water` makes it a billow of sea instead, and `fall` the pull that brings it down again. */
+  ball(at: THREE.Vector3, size: number, dur: number, o: { wait?: number; rise?: number; soot?: number; water?: boolean; fall?: number } = {}) {
     const b = this.balls.find((x) => !x.on);
     if (!b) return;
     b.on = true; b.wait = o.wait ?? 0; b.age = 0; b.dur = dur; b.size = size; b.rise = o.rise ?? 0;
     b.u.uSeed.value = Math.random(); b.u.uSoot.value = o.soot ?? 0;
+    b.fall = o.fall ?? 0; b.u.uWater.value = o.water ? 1 : 0; b.u.uPull.value = o.water ? 0.9 : 0;
+    (b.m.material as THREE.Material).depthTest = !!o.water; b.m.renderOrder = o.water ? 22.5 : 24;
     b.m.position.copy(at);
   }
   /** The pressure wave over the water, out to `to` squares. */
@@ -129,7 +144,8 @@ export class Finale {
     r.m.position.set(at.x, 0.14, at.z);
   }
   /** Firelight on the sea around `at`, dying over about `fade` seconds. */
-  light(at: THREE.Vector3, size: number, amount: number, fade: number) {
+  light(at: THREE.Vector3, size: number, amount: number, fade: number, c: [number, number, number] = [1, 0.42, 0.1]) {
+    this.glowU.uCol.value.setRGB(...c);
     this.glow.position.set(at.x, 0.13, at.z); this.glow.scale.setScalar(size * 2);
     this.fire = Math.max(this.fire, amount); this.fireFade = fade;
   }
@@ -168,7 +184,7 @@ export class Finale {
       // Bursts out at once, then swells slowly.
       b.u.uSize.value = b.size * (0.8 * (1 - Math.exp(-b.age * 14)) + 0.45 * u);
       b.u.uAge.value = u;
-      b.m.position.y += b.rise * dt * (1 - 0.65 * u);
+      b.m.position.y += (b.rise * (b.fall ? 1 : 1 - 0.65 * u) - b.fall * b.age) * dt;
       b.m.position.x += wind.x * dt * u; b.m.position.z += wind.z * dt * u;
     }
     for (const r of this.rings) {
