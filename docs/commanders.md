@@ -73,8 +73,8 @@ choosing what to make.
 
 > "Count the masts before you count the guns."
 
-- **Power: Soundings.** For no AP, the Spymaster learns whether **any** enemy ship has a section in a chosen
-  **row or column**. The answer is only "some" or "none", not how many.
+- **Power: Soundings.** For no AP, the Spymaster learns **how many squares** of a chosen **row or column** hold an enemy
+  ship. (Since 0.58.0; the passes below that speak of "some" or "none" were played before that.)
   - Once every six rounds, from round 4 (see the last pass below).
 - **Passive:** the Spymaster sees the round number each enemy treasure was set down, which helps guess where
   enemy ships sailed.
