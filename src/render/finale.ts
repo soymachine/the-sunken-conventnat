@@ -3,6 +3,7 @@
 // is made once, hidden, and used again for every ship, so nothing is built or compiled at the moment of the blast.
 import * as THREE from 'three';
 import { NOISE, noiseTexture } from './noise';
+import { waveH } from './sea';
 
 const BALL_V = /* glsl */ `
 uniform float uSize, uPull;
@@ -114,7 +115,7 @@ export class Finale {
     // Two triangles over the whole picture, whatever the camera sees.
     this.veil = add(quad, new THREE.ShaderMaterial({ ...base, uniforms: this.veilU, vertexShader: 'void main() { gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }', fragmentShader: VEIL_F,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), 20);
-    this.glow = add(flat, new THREE.ShaderMaterial({ ...base, uniforms: this.glowU, vertexShader: FLAT_V, fragmentShader: GLOW_F, blending: THREE.AdditiveBlending }), 21);
+    this.glow = add(new THREE.PlaneGeometry(1, 1, 36, 36).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ ...base, uniforms: this.glowU, vertexShader: FLAT_V, fragmentShader: GLOW_F, blending: THREE.AdditiveBlending }), 21);
     for (let i = 0; i < 4; i++) {
       const u = { uNoise: noise, uAge: { value: 0 }, uSeed: { value: Math.random() }, uR: { value: 1 } };
       this.rings.push({ m: add(flat, new THREE.ShaderMaterial({ ...base, uniforms: u, vertexShader: FLAT_V, fragmentShader: RING_F }), 22), u, age: 0, dur: 1, to: 1, on: false });
@@ -144,8 +145,10 @@ export class Finale {
     r.m.position.set(at.x, 0.14, at.z);
   }
   /** Firelight on the sea around `at`, dying over about `fade` seconds. */
-  light(at: THREE.Vector3, size: number, amount: number, fade: number, c: [number, number, number] = [1, 0.42, 0.1]) {
-    this.glowU.uCol.value.setRGB(...c);
+  light(at: THREE.Vector3, size: number, amount: number, fade: number, c?: [number, number, number]) {
+    // Firelight falls on everything; a light of another colour comes from under the sea, so ships stand dark against it.
+    (this.glow.material as THREE.Material).depthTest = !!c;
+    this.glowU.uCol.value.setRGB(...(c ?? [1, 0.42, 0.1]));
     this.glow.position.set(at.x, 0.13, at.z); this.glow.scale.setScalar(size * 2);
     this.fire = Math.max(this.fire, amount); this.fireFade = fade;
   }
@@ -163,7 +166,7 @@ export class Finale {
   }
 
   /** `dt` is the scene's time (slowed at the great moments), `real` the clock's. */
-  update(dt: number, real: number, wind: THREE.Vector3) {
+  update(dt: number, real: number, wind: THREE.Vector3, t: number) {
     this.dark += (this.darkTo - this.dark) * (1 - Math.exp(-real * this.darkRate));
     if (this.darkTo === 0 && this.dark < 0.004) this.dark = 0;
     this.flash = Math.max(0, this.flash * Math.exp(-real * 9) - real * 0.05);
@@ -173,6 +176,12 @@ export class Finale {
     this.fire *= Math.exp(-dt / this.fireFade);
     if (this.fire < 0.01) this.fire = 0;
     this.glow.visible = this.fire > 0;
+    if (this.fire > 0) {
+      // The light lies on the swell, just clear of it.
+      const pos = this.glow.geometry.attributes.position as THREE.BufferAttribute, k = this.glow.scale.x, { x, z } = this.glow.position;
+      for (let i = 0; i < pos.count; i++) pos.setY(i, waveH(x + pos.getX(i) * k, z + pos.getZ(i) * k, t) / k);
+      pos.needsUpdate = true;
+    }
     this.glowU.uAmt.value = this.fire * (0.88 + 0.12 * Math.random());
     for (const b of this.balls) {
       if (!b.on) continue;

@@ -164,6 +164,11 @@ export class Fx {
       this.soft.emit(p.clone().setY(0.2), v3(Math.cos(a) * sp + this.wind.x, R(0.2, 0.9), Math.sin(a) * sp + this.wind.z), R(2, 4), R(0.6, 1.2), SMOKE, 0.45, { drag: 1.3, grow: 2 });
     }
   }
+  /** Timber giving way: splinters and dust, no fire. */
+  splinters(p: V, n: number, k: number) {
+    for (let i = 0; i < n; i++) this.soft.emit(p.clone().add(v3(R(-0.25, 0.25), R(0, 0.2), R(-0.25, 0.25))), v3(R(-2.4, 2.4) * k, R(1.5, 5) * k, R(-2.4, 2.4) * k), R(0.5, 1.2), R(0.05, 0.13), Math.random() < 0.5 ? [0.3, 0.19, 0.09] : [0.1, 0.06, 0.03], 1, { g: -10 });
+    this.smoke(p, Math.ceil(n / 6), 0.3, 0.8, 0.6 * k, 1.2, [0.3, 0.24, 0.16], 0.35);
+  }
   /** One jet of the wall of water a great blast throws up. */
   curtain(p: V, k: number) {
     const a = R(0, Math.PI * 2), out = R(0.4, 1.7) * k, up = R(3, 7.5) * k;

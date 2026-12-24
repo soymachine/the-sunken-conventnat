@@ -5,7 +5,7 @@ import { Bank, Channel, Entry, Local, SOUND, SYNTH, localAll, publishedBank } fr
 
 export type SfxName = 'roar' | 'thunder' | 'cannon' | 'splash' | 'hit' | 'clang' | 'sink' | 'coin' | 'glass' | 'click' | 'bell' | 'creak' | 'gull' | 'treasure' | 'plunge'
   | 'whistle' | 'explosion' | 'mast' | 'steam' | 'tick' | 'bottleThrow' | 'bottleSplash' | 'slam' | 'cardHover' | 'cardPlay' | 'cardDeal' | 'denied' | 'seal' | 'hourglass' | 'paper'
-  | 'strike' | 'salvo' | 'greatblast' | 'fuse' | 'cataclysm' | 'gulp' | 'deep' | 'geyser' | 'hush';
+  | 'strike' | 'salvo' | 'greatblast' | 'fuse' | 'cataclysm' | 'gulp' | 'deep' | 'geyser' | 'hush' | 'crush' | 'grasp' | 'rend' | 'maw';
 export type MusicName = 'musicHome' | 'musicBattle' | 'musicTense';
 export type Volumes = Record<'master' | Channel, number>;
 const VOL0: Volumes = { master: 0.8, music: 0.6, sfx: 0.9, ambience: 0.8, ui: 0.8 };
@@ -274,6 +274,45 @@ export class Sfx {
         this.layer(b, 'thunder', 0.3, 0.6, 0.65, 8);
         for (const [at, r] of [[0.35, 0.8], [0.8, 0.65], [1.5, 0.85]]) this.layer(b, 'mast', at, 0.55, r);
         for (let i = 0; i < 22; i++) this.noise(b, t + R(0.6, 3.8), 0.05, R(0.05, 0.16), 'bandpass', 2600, 1300, 4);
+        return true;
+      }
+      // The Kraken. An arm across her deck: a wet weight, and timber under it.
+      case 'crush': {
+        const b = this.stage(0.12, 5);
+        this.layer(b, 'plunge', 0, 0.8, 0.75); this.layer(b, 'mast', 0, 0.9, 0.8); this.layer(b, 'cannon', 0, 0.45, 0.5, 0.9); this.tone(b, t, 74, 30, 0.7, 0.7);
+        return true;
+      }
+      // The arms close: a groan from below, hide sliding on wood, and her whole frame complaining. It stops short.
+      case 'grasp': {
+        const c = this.ctx!, b = this.stage(0.1, 4), len = 1.6;
+        this.ducking(0.04, 4.4);
+        for (const [f0, f1, a, type] of [[38, 66, 0.75, 'sine'], [57, 99, 0.2, 'sawtooth']] as const) {
+          const o = c.createOscillator(), g = c.createGain(), wob = c.createOscillator(), wg = c.createGain();
+          o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+          wob.frequency.value = 7; wg.gain.value = 5; wob.connect(wg).connect(o.frequency); wob.start(t); wob.stop(t + len + 0.05);
+          g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(a, t + len * 0.8); g.gain.linearRampToValueAtTime(0, t + len);
+          o.connect(g).connect(b); o.start(t); o.stop(t + len + 0.05);
+        }
+        for (const [at, r, a] of [[0.1, 0.8, 0.8], [0.5, 0.62, 1], [0.85, 0.72, 1.1], [1.15, 0.9, 1.2]]) this.layer(b, 'creak', at, a, r, len - at);
+        for (const at of [0.7, 1.05, 1.3]) this.layer(b, 'mast', at, 0.4, R(1, 1.3), Math.min(0.35, len - at));
+        this.noise(b, t + 0.1, 1.3, 0.16, 'bandpass', 260, 900, 1.5);
+        return true;
+      }
+      // She breaks: a tree felled a hundred times over, and the beast's own voice under it.
+      case 'rend': {
+        const b = this.stage(0.28, 9);
+        this.noise(b, t, 0.14, 1, 'highpass', 1500, 5200);
+        this.layer(b, 'mast', 0, 1.3, 0.68); this.layer(b, 'mast', 0.05, 1, 0.95); this.layer(b, 'mast', 0.24, 0.8, 0.55); this.layer(b, 'mast', 0.5, 0.5, 0.8);
+        this.layer(b, 'cannon', 0, 0.75, 0.55, 1.6); this.layer(b, 'plunge', 0, 0.7, 0.6); this.tone(b, t, 88, 26, 1.5, 0.9);
+        this.tone(b, t + 0.12, 74, 39, 2.3, 0.5, 'sawtooth'); this.tone(b, t + 0.12, 111, 57, 2, 0.22, 'square'); this.noise(b, t + 0.12, 2.1, 0.4, 'lowpass', 620, 110);
+        return true;
+      }
+      // And the sea shuts over the place.
+      case 'maw': {
+        const b = this.stage(0.32, 11);
+        this.layer(b, 'plunge', 0, 1.3, 0.5); this.layer(b, 'plunge', 0.04, 0.9, 0.85); this.layer(b, 'cannon', 0, 0.8, 0.45); this.layer(b, 'plunge', 0.4, 0.6, 0.6);
+        this.tone(b, t, 82, 20, 3, 1); this.noise(b, t, 1.9, 0.8, 'lowpass', 3400, 150); this.noise(b, t + 0.35, 2.4, 0.35, 'bandpass', 2600, 600, 0.5);
+        for (let i = 0; i < 18; i++) { const f = R(120, 330); this.tone(b, t + R(0.9, 3), f, f * 1.8, 0.08, R(0.05, 0.16)); }
         return true;
       }
       // The music falls away and nothing takes its place.
