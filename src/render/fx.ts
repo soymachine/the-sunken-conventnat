@@ -154,6 +154,25 @@ export class Fx {
       this.soft.emit(p.clone().setY(0.12), v3(Math.cos(a) * sp, R(0.3, 1.8), Math.sin(a) * sp), R(0.5, 1), R(0.18, 0.36), FOAM, 0.85, { g: -6, drag: 1.8 });
     }
   }
+  /** Drawn over the darkened picture while a great blast is on. */
+  over(on: boolean) { this.soft.points.renderOrder = on ? 23 : 0; this.glow.points.renderOrder = on ? 25 : 0; }
+  /** The burning splinters and the low skirt of smoke of a great blast (its fire is drawn by the Finale). */
+  wreckage(p: V, k: number) {
+    for (let i = 0; i < 90; i++) this.glow.emit(p, v3(R(-3.4, 3.4) * k, R(3, 8) * k, R(-3.4, 3.4) * k), R(1, 2.4), R(0.06, 0.15), SPARK, 1, { g: -9, drag: 0.35 });
+    for (let i = 0; i < 40; i++) {
+      const a = R(0, Math.PI * 2), sp = R(1, 3) * k;
+      this.soft.emit(p.clone().setY(0.2), v3(Math.cos(a) * sp + this.wind.x, R(0.2, 0.9), Math.sin(a) * sp + this.wind.z), R(2, 4), R(0.6, 1.2), SMOKE, 0.45, { drag: 1.3, grow: 2 });
+    }
+  }
+  /** One jet of the wall of water a great blast throws up. */
+  curtain(p: V, k: number) {
+    const a = R(0, Math.PI * 2), out = R(0.4, 1.7) * k, up = R(3, 7.5) * k;
+    for (let i = 0; i < 3; i++) this.soft.emit(p, v3(Math.cos(a) * out, up * (1 - i * 0.12), Math.sin(a) * out), R(0.9, 1.5), R(0.12, 0.3), FOAM, 0.85, { g: -9, drag: 0.5 });
+  }
+  /** Embers thrown up that float down slowly over the water. */
+  embers(p: V, n: number, k: number) {
+    for (let i = 0; i < n; i++) this.glow.emit(p.clone().add(v3(R(-0.3, 0.3), R(0, 0.4), R(-0.3, 0.3))), v3(R(-1.6, 1.6) * k, R(1, 3) * k, R(-1.6, 1.6) * k), R(1.6, 4.2), R(0.05, 0.12), Math.random() < 0.6 ? SPARK : FIRE, 1, { g: -1.7, drag: 0.8 });
+  }
   /** One frame of the smoke that hangs over the place a ship blew up; `s` fades from 1 to 0. */
   plume(p: V, dt: number, s: number) {
     if (Math.random() < dt * 16 * s) this.soft.emit(p.clone().add(v3(R(-0.3, 0.3), R(0, 0.4), R(-0.3, 0.3))), v3(this.wind.x * 1.5 + R(-0.15, 0.15), R(0.9, 1.6), this.wind.z * 1.5 + R(-0.15, 0.15)), R(2.5, 4), R(0.8, 1.4), SMOKE, 0.5 * s + 0.1, { drag: 0.4, grow: 2 });

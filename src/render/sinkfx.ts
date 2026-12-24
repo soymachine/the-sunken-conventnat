@@ -16,6 +16,9 @@ export const SINK_KIND: Record<Kind, SinkKind> = {
 
 /** The blast, the same for every class (its size also grows with the ship's length). */
 export const BLAST = {
+  /** How an enemy ship is lost: 0 the camera goes in close on one blast (the old way), 1 a chain of explosions along
+   *  her hull, 2 the sky darkens, she glows from within and breaks in two. In 1 and 2 the camera stays where it is. */
+  style: 0,
   /** Seconds after the ball lands before the magazine goes up. */
   delay: 0,
   /** Seconds after the ball lands before she starts going down. */
