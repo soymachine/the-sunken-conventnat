@@ -30,6 +30,7 @@ const scene = new SeaScene(canvas);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sfx = new Sfx();
 scene.sound = (s) => sfx.play(s);
+scene.onSpectacle = (r, secs) => hud.standAside(r, secs);
 scene.rain = (on) => sfx.setRain(on);
 scene.ambience = (on) => sfx.setAmbience(on);
 let quiet = false; // rebuilding the view from history: no animations
@@ -99,6 +100,7 @@ const hud = new Hud({
   endTurn: () => void endMyTurn(),
   shuffle: () => { if (canPlace()) { c.ships = randomFleet(Math.random, c.role); selected = lifted = null; refresh(); } },
   rotate: rotateLifted,
+  turnAim: () => turnAim(),
   ready: () => { if (!canPlace() || lifted) return; if (!legalPlacement(c.ships)) hud.log('The merchantman must start in the Colony: columns A to C.', 'bad'); else void c.ready(); },
   leave,
   // The other captain has been gone too long: take the battle.
@@ -516,6 +518,8 @@ function endMyTurn() {
 const canPlace = () => !!session && c.pub.phase === 'placement' && !c.side.ready;
 const myTurn = () => !!session && c.can() && !busy;
 
+/** Which way a card that strikes in a line will lie: the R key, or the button on small screens. */
+function turnAim() { if (mode === 'double') dblDir = (dblDir + 1) % 4; else aimDir = aimDir === 'h' ? 'v' : 'h'; refresh(); }
 function setMode(m: Mode) {
   if (m === 'power') { c.power(); return; }
   if (m === 'winds') { c.winds(); return; }
@@ -691,6 +695,7 @@ function refresh() {
   soundtrack();
   if (!session) return;
   refreshHud();
+  hud.aim(!myTurn() ? '' : mode === 'double' ? '→↓←↑'[dblDir] : ['broadside', 'fireship', 'sound'].includes(mode) ? (aimDir === 'h' ? '↔' : '↕') : '');
   tutorial.update(c);
   const invalid = !!lifted && (!fits(c.ships, selected!, selected!.id) || !legalPlacement(c.ships));
   const convoy = c.role === 'classic' ? undefined : { side: c.role === 'admiral' ? 'own' as const : 'enemy' as const, zone: c.role === 'admiral' && c.pub.phase === 'placement' };
@@ -934,7 +939,7 @@ addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && k === 'z' && c.canUndo()) { e.preventDefault(); undoMove(); return; }
   if (k === 'escape' && selected) { selected = null; refresh(); }
   if (k === 'a' || k === '4') setMode('broadside');
-  if (k === 'r') { if (mode === 'double') dblDir = (dblDir + 1) % 4; else aimDir = aimDir === 'h' ? 'v' : 'h'; refresh(); }
+  if (k === 'r') turnAim();
   if (k === ' ' && myTurn()) { e.preventDefault(); void endMyTurn(); }
   if (k === 'l') hud.toggleLog();
   if (k >= '5' && k <= '9') hud.cardForKey(k)?.click();

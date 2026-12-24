@@ -65,7 +65,7 @@ const EXACT: Record<string, string> = {
   Debug: 'Depuración', Sky: 'Cielo', 'Sun rays': 'Rayos de sol', Aurora: 'Aurora', Clear: 'Despejado', Pointer: 'Puntero', Brass: 'Latón', Quill: 'Pluma', System: 'Sistema',
   // Panels and desk
   'The covenant': 'El pacto', 'Admiralty orders': 'Órdenes del Almirantazgo', Money: 'Dinero', 'Buy ›': 'Comprar ›', 'Your fleet': 'Tu flota', Quartermaster: 'Intendente',
-  'Enemy fleet': 'Flota enemiga', 'Cast a bottle': 'Lanzar botella', 'End turn': 'Fin del turno', Ready: 'Listo', 'To your station': 'A tu puesto', 'Back to port': 'Volver a puerto',
+  'Enemy fleet': 'Flota enemiga', 'Cast a bottle': 'Lanzar botella', 'End turn': 'Fin del turno', 'Turn the ship': 'Girar barco', Direction: 'Dirección', 'Touch a ship to lift it, touch where she should lie, and touch her again to set her down.': 'Toca un barco para levantarlo, toca donde lo quieras y vuelve a tocarlo para dejarlo.', Ready: 'Listo', 'To your station': 'A tu puesto', 'Back to port': 'Volver a puerto',
   FIRE: 'FUEGO', SAIL: 'NAVEGAR', TURN: 'VIRAR', ABILITY: 'HABILIDAD', Maelstrom: 'Maelstrom', 'Action points': 'Puntos de acción', Doubloons: 'Doblones',
   'Orders and action points': 'Órdenes y puntos de acción', 'A message in a bottle': 'Un mensaje en una botella', 'One a turn, for the other captain\'s eyes. It costs nothing.': 'Una por turno, para los ojos del otro capitán. No cuesta nada.',
   'Keep it': 'Guardarla', 'Seal & cast': 'Sellar y lanzar', 'A bottle washes up on your waters': 'Una botella llega a tus aguas', 'Fold it away': 'Guardarla',
