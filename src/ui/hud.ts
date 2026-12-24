@@ -128,6 +128,7 @@ export interface HudHandlers {
   endTurn(): void;
   shuffle(): void;
   rotate(): void;
+  turnAim(): void;
   ready(): void;
   leave(): void;
   /** Online: claim the battle from a captain who has been gone too long. */
@@ -137,6 +138,9 @@ export interface HudHandlers {
   /** Against the machine: the same battle again, with a fresh lot. */
   rematch?(): void;
 }
+
+/** Phones and narrow windows: the same test as "small screens" in hud.css. */
+const small = matchMedia('(max-width: 1000px), (max-height: 480px)');
 
 export class Hud {
   private root: HTMLElement;
@@ -221,6 +225,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       <div class="shopTip" id="shopTip" role="tooltip" hidden></div>
       <div class="shipMenu" id="shipMenu" hidden><button type="button"></button></div>
       <div class="helmBar" id="helmBar" hidden role="toolbar" aria-label="Orders for this ship"></div>
+      <button type="button" class="undoBtn" id="aimBtn" hidden><span>Direction</span> <b></b></button>
       <button type="button" class="undoBtn" id="undoBtn" hidden title="Take back your last move (Ctrl+Z)">↶ <span>Undo move</span></button>
       <form class="compose card" id="compose" hidden>
         <h2>A message in a bottle</h2>
@@ -235,6 +240,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       </div>
       <div class="herald" id="herald" aria-hidden="true"><div><b></b><span></span></div></div>
       <img class="portrait mine" alt="" hidden draggable="false"><img class="portrait foe" alt="" hidden draggable="false">
+      <button type="button" class="capMedal mine" aria-label="Your fleet" aria-expanded="false">⚓</button><button type="button" class="capMedal foe" aria-label="Enemy fleet" aria-expanded="false">⚔</button>
       <aside class="card left">
         <div class="myCmd" id="myCmd" hidden tabindex="0"></div>
         <h2>The covenant</h2><div class="seals" id="seals" tabindex="0" aria-describedby="shopTip"></div><p class="howto" id="sealHow"></p>
@@ -259,6 +265,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
           </div>
         </div>
         <div class="placing">
+          <button type="button" class="plaque" id="spinShip">Turn the ship</button>
           <button class="capstan" id="ready" aria-label="Ready"><img src="/ui/wheel.webp" alt="" draggable="false"><span>Ready</span></button>
         </div>
       </footer>
@@ -290,10 +297,23 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       this.q<HTMLElement>('#endTurn img').animate([{ transform: 'none' }, { transform: 'translateY(5px) scale(.97)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
       on.endTurn();
     };
+    // Small screens: each captain's medal opens that side's panel; a touch anywhere else puts it away.
+    const medals = (['mine', 'foe'] as const).map((k) => ({ k, b: this.q<HTMLElement>(`.capMedal.${k}`), panel: this.q<HTMLElement>(k === 'mine' ? '.card.left' : '.card.right') }));
+    const sheet = (open: string | null) => medals.forEach((m) => { this.root.classList.toggle(`sheet-${m.k}`, m.k === open); m.b.setAttribute('aria-expanded', String(m.k === open)); });
+    for (const m of medals) m.b.onclick = () => sheet(this.root.classList.contains(`sheet-${m.k}`) ? null : m.k);
+    addEventListener('pointerdown', (e) => { const t = e.target as Element; if (!t.closest?.('.capMedal, .card.left, .card.right .myCmd, .card.right li, .shopPop, .shopTip')) {
+      // The touch that puts a panel away does nothing else: it must not fire at the square under it.
+      const was = medals.some((m) => this.root.classList.contains(`sheet-${m.k}`));
+      sheet(null);
+      if (was && !t.closest('button')) { const eat = (c: Event) => { c.stopPropagation(); }; addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => removeEventListener('click', eat, true), 600); }
+    } });
+    addEventListener('resize', () => this.fitHand());
     // Clicking the covenant's seals, once three are lit, takes up the Kraken's card.
     this.q<HTMLElement>('#seals').onclick = () => { if (this.krakenReady) on.mode('kraken'); };
     this.root.querySelectorAll<HTMLElement>('.order').forEach((b) => (b.onclick = () => on.mode(b.dataset.order as Mode)));
     this.q<HTMLElement>('#ready').onclick = () => { this.spin('#ready'); on.ready(); };
+    this.q<HTMLElement>('#aimBtn').onclick = () => on.turnAim();
+    this.q<HTMLElement>('#spinShip').onclick = () => on.rotate();
     this.q<HTMLElement>('#leave').onclick = () => on.leave();
     this.q<HTMLElement>('#quitBtn').onclick = () => void this.ask('Leave this battle?', 'The battle counts as lost and you go back to port. Online, your rival wins at once.', 'Leave the battle', 'Keep fighting').then((yes) => { if (yes) on.quit(); });
     this.q<HTMLElement>('#rematch').onclick = () => on.rematch?.();
@@ -352,8 +372,12 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       clearTimeout(closing);
       const r = money.getBoundingClientRect(), panel = money.closest('.card')!.getBoundingClientRect();
       pop.hidden = false;
-      pop.style.left = panel.right + 6 + 'px';
-      pop.style.top = Math.max(70, Math.min(innerHeight - pop.offsetHeight - 170, r.top - 14)) + 'px';
+      pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, panel.right + 6)) + 'px';
+      const below = r.bottom + 6, beside = panel.right + pop.offsetWidth + 14 < innerWidth;
+      // Beside the panel where there is room; on a narrow screen under Money, or else above it.
+      pop.style.top = (!small.matches ? Math.max(70, Math.min(innerHeight - pop.offsetHeight - 170, r.top - 14))
+        : beside ? Math.max(8, Math.min(innerHeight - pop.offsetHeight - 8, r.top - 14))
+        : below + pop.offsetHeight + 8 < innerHeight ? below : Math.max(8, r.top - pop.offsetHeight - 6)) + 'px';
     };
     const close = () => { clearTimeout(closing); closing = window.setTimeout(() => { pop.hidden = true; tip.hidden = true; }, 220); };
     for (const el of [money, pop]) { el.addEventListener('pointerenter', open); el.addEventListener('pointerleave', close); }
@@ -834,6 +858,9 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       this.root.classList.toggle(id === '#myCmd' ? 'with-mine' : 'with-foe', !!src);
       if (!src) img.hidden = true;
       else if (img.dataset.src !== src) { img.dataset.src = src; img.hidden = true; img.onload = () => { img.hidden = false; }; img.onerror = () => { img.hidden = true; }; img.src = src; }
+      const medal = this.q<HTMLElement>(id === '#myCmd' ? '.capMedal.mine' : '.capMedal.foe');
+      medal.classList.toggle('face', !!info);
+      medal.style.backgroundImage = info ? `url(/ui/cmd/${side.cmd}_face${id === '#foeCmd' ? '_left' : ''}.webp)` : '';
       if (info) { el.innerHTML = `<i class="face" style="background-image:url(/ui/cmd/${side.cmd}_face${id === '#foeCmd' ? '_left' : ''}.webp)"></i><span>${id === '#myCmd' ? 'Your commander' : 'Their commander'}<b>${info.name}</b></span>`; el.dataset.cmd = side.cmd!; }
     }
     // The full explanation lives in the seals' tooltip; the panel keeps only what needs doing now.
@@ -850,7 +877,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     noteBtn.title = cast ? 'One bottle a turn: yours is cast. You may cast another once your next turn begins.' : mine ? 'Send the other captain a short note.' : 'You did not cast a bottle on your turn: you may still send one now.';
     if (noteBtn.disabled) { this.q<HTMLElement>('#compose').hidden = true; noteBtn.setAttribute('aria-expanded', 'false'); }
     this.q<HTMLButtonElement>('#ready').disabled = me.ready;
-    this.q('#placeHint').innerHTML = p.phase !== 'placement' ? '' : me.ready ? 'Fleet committed. Waiting for the other captain…' : 'Click a ship to lift it, move it over your waters and click again to set it down. <kbd>R</kbd> to rotate it.';
+    this.q('#placeHint').innerHTML = p.phase !== 'placement' ? '' : me.ready ? 'Fleet committed. Waiting for the other captain…' : small.matches ? 'Touch a ship to lift it, touch where she should lie, and touch her again to set her down.' : 'Click a ship to lift it, move it over your waters and click again to set it down. <kbd>R</kbd> to rotate it.';
 
     this.q('#foeName').textContent = foe.name || 'The other captain';
     this.q('#foeNote').textContent = note;
@@ -937,7 +964,8 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     const cards = [...this.root.querySelectorAll<HTMLElement>('#belt .ocard')], n = cards.length;
     // A big hand overlaps more, so it never runs under the bottle or the hourglass.
     this.q<HTMLElement>('#belt').style.setProperty('--overlap', `${-16 - Math.max(0, n - 6) * 8}px`);
-    cards.forEach((el, i) => { const k = i - (n - 1) / 2; el.style.setProperty('--r', `${k * 4}deg`); el.style.setProperty('--y', `${Math.abs(k) * 4}px`); el.style.zIndex = String(10 + n - i); });
+    this.fitHand();
+    cards.forEach((el, i) => { const k = i - (n - 1) / 2; el.style.setProperty('--r', `${k * (small.matches ? 2 : 4)}deg`); el.style.setProperty('--y', `${Math.abs(k) * 4}px`); el.style.zIndex = String(10 + n - i); });
     // Shortcut keys, shown on the cards: the orders keep their letters, the other cards take 5 to 9 in hand order.
     const LETTER: Record<string, string> = { fire: 'F', sail: 'S', turn: 'T', broadside: 'A' };
     let num = 5;
@@ -1097,6 +1125,29 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     ol.innerHTML = this.logEntries.length
       ? [...this.logEntries].reverse().map((e) => `<li class="${e.kind}">${e.round ? `<b>${e.round}</b>` : '<b>·</b>'}<span>${esc(e.text)}</span></li>`).join('')
       : '<li class="none"><span>Nothing has happened yet.</span></li>';
+  }
+
+  /** Small screens: the way a broadside or the like will lie ('' for cards that have none). */
+  aim(arrow: string) { const b = this.q<HTMLElement>('#aimBtn'); b.hidden = !arrow; b.querySelector('b')!.textContent = arrow; }
+
+  /** On small screens the hand shrinks until it fits beside the hourglass. */
+  private fitHand() {
+    const belt = this.q<HTMLElement>('#belt'), cards = belt.querySelectorAll<HTMLElement>('.ocard'), n = cards.length;
+    if (!small.matches || !n) { belt.style.removeProperty('--belt-s'); return; }
+    const w = cards[0].offsetWidth || 101, full = w + (n - 1) * (w - 16 - Math.max(0, n - 6) * 8) + 24, low = innerHeight <= 480;
+    belt.style.setProperty('--belt-s', String(Math.min(low ? 0.5 : 0.62, (innerWidth - (low ? 176 : 84)) / full).toFixed(3)));
+  }
+
+  /** A ship is going down in a great way: whatever of the page lies over it fades out of the way for a while. */
+  standAside(r: { left: number; top: number; right: number; bottom: number }, secs: number) {
+    for (const el of this.root.querySelectorAll<HTMLElement>('.card.left, .card.right, .portrait, .capMedal, .top h1.title, .mael, .windg, .status')) {
+      const b = el.getBoundingClientRect();
+      if (!b.width || b.right < r.left || b.left > r.right || b.bottom < r.top || b.top > r.bottom) continue;
+      el.classList.add('aside');
+      const until = performance.now() + secs * 1000;
+      el.dataset.aside = String(Math.max(until, Number(el.dataset.aside) || 0));
+      setTimeout(() => { if (performance.now() >= Number(el.dataset.aside) - 20) el.classList.remove('aside'); }, secs * 1000);
+    }
   }
 
   /** A copy of a card as it stands in the hand, to fly it to where it was played (taken before the hand redraws). */

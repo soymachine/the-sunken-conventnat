@@ -428,14 +428,35 @@ export class SeaScene {
       if (!this.pan) return;
       const g = this.ground(e);
       if (!g) return;
-      this.target.add(this.pan.clone().sub(g));
-      this.target.x = Math.max(-this.extent.x, Math.min(this.extent.x, this.target.x));
-      this.target.z = Math.max(-this.extent.z, Math.min(this.extent.z, this.target.z));
-      this.place();
+      this.slide(this.pan.clone().sub(g));
     });
     const drop = (e: PointerEvent) => { if (this.pan) { this.pan = null; canvas.style.cursor = ''; canvas.releasePointerCapture(e.pointerId); } };
     canvas.addEventListener('pointerup', drop);
     canvas.addEventListener('pointercancel', drop);
+    // Two fingers: spread to draw nearer, slide to move the charts. The tap that may follow is not a shot.
+    const fingers = new Map<number, { clientX: number; clientY: number }>();
+    let spread = 0;
+    const between = () => { const [a, b] = [...fingers.values()]; return { mid: { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 }, d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) }; };
+    let grip: THREE.Vector3 | null = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch' || this.cine) return;
+      if (e.isPrimary) { fingers.clear(); this.pinched = false; }
+      fingers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+      if (fingers.size === 2) { this.pinched = true; const b = between(); spread = b.d; grip = this.ground(b.mid); }
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!fingers.has(e.pointerId)) return;
+      fingers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+      if (fingers.size !== 2 || !grip || this.cine) return;
+      const b = between();
+      this.zoom = Math.min(1, Math.max(0.25, this.zoom * spread / Math.max(20, b.d))); spread = b.d;
+      if (this.zoom >= 1) this.target.set(0, 0, 0);
+      this.place();
+      const g = this.zoom < 1 ? this.ground(b.mid) : null;
+      if (g) this.slide(grip.clone().sub(g));
+    });
+    for (const ev of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(ev, (e) => { fingers.delete(e.pointerId); if (fingers.size < 2) grip = null; });
+    canvas.addEventListener('click', (e) => { if (this.pinched) { this.pinched = false; e.stopImmediatePropagation(); } }, true);
     canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
     this.scene.add(this.ghosts);
     this.resize();
@@ -674,6 +695,22 @@ export class SeaScene {
     this.camera.updateMatrixWorld();
   }
 
+  /** Slide the view over the charts, no further than their edges. */
+  private slide(by: THREE.Vector3) {
+    this.target.add(by);
+    this.target.x = Math.max(-this.extent.x, Math.min(this.extent.x, this.target.x));
+    this.target.z = Math.max(-this.extent.z, Math.min(this.extent.z, this.target.z));
+    this.place();
+  }
+  private pinched = false;
+  /** A ship is about to be lost in a great way: the part of the page (CSS pixels) it needs, and for how long. */
+  onSpectacle: (r: { left: number; top: number; right: number; bottom: number }, secs: number) => void = () => {};
+  private spectacle(o: ShipObj, at: THREE.Vector3, secs: number) {
+    const r = this.canvas.getBoundingClientRect(), k = o.len * 0.5 + 2.4;
+    const px = (x: number, y: number, z: number) => { const v = new THREE.Vector3(at.x + x, y, at.z + z).project(this.camera); return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }; };
+    this.onSpectacle({ left: px(-k, 0, 0).x, right: px(k, 0, 0).x, top: px(0, o.end === 'thrown' ? 8 : 4.5, 0).y, bottom: px(0, 0, k).y }, secs);
+  }
+
   private resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
     this.renderer.setSize(w, h, false);
@@ -682,11 +719,13 @@ export class SeaScene {
     // Particles are sized in pixels of the picture they are drawn into: the small one in pixel art.
     this.fx.setScale(this.pixel ? this.pixel.rows * 1.4 : h * this.renderer.getPixelRatio() * 1.4);
     this.camera.aspect = w / h;
-    const wide = w > 1000;
-    const safe = { left: wide ? 268 : 6, right: wide ? 232 : 6, top: 74, bottom: wide ? 196 : 150 };
+    // Three tables: the full desk, a phone lying down, and anything narrow (see "small screens" in hud.css).
+    const low = h <= 480, wide = w > 1000 && !low;
+    const safe = wide ? { left: 268, right: 232, top: w < 1400 ? 112 : 74, bottom: 196 }
+      : low ? { left: 60, right: 60, top: 50, bottom: 84 } : { left: 6, right: 6, top: 116, bottom: 112 };
     // Keep the charts' band in focus: the free space between the top bar and the helm.
     this.post?.setFocus(1 - (safe.top + (h - safe.bottom)) / 2 / h, (h - safe.top - safe.bottom) / h * 0.42);
-    const layout = wide && w / h > 1.25 ? ABREAST : STACKED;
+    const layout = (wide || low) && w / h > 1.25 ? ABREAST : STACKED;
     const changed = layout !== origin || !this.laid;
     this.laid = true;
     origin = layout;
@@ -1473,6 +1512,7 @@ export class SeaScene {
     if (o.revealing) { o.revealing = false; this.setReveal(o, 1); }
     if (o.state !== 'afloat') return;
     o.handled = true;
+    this.spectacle(o, o.pos, this.staged(o) ? 4.2 : 2);
     if (this.staged(o)) { if (o.end === 'thrown') this.thrown(o); else if (o.end === 'powder') this.powder(o); else if (o.end) this.cataclysm(o); else this.chain(o); return; }
     const go = () => { if (o.state !== 'afloat') return; o.state = 'sinking'; this.sound('sink'); if (SINKING[o.kind].steam) this.sound('steam'); };
     const boom = () => this.magazine(o.pos.clone(), o.side, o.len);
@@ -1864,9 +1904,18 @@ export class SeaScene {
     const f = this.finale, green: [number, number, number] = [0.14, 0.72, 0.55], k = 0.8 + o.len * 0.1;
     // Hauled in until the middle of her lies in the Kraken's patch.
     const D = new THREE.Vector3(Math.cos(o.yaw), 0, -Math.sin(o.yaw)), off = this.kraken.center.clone().sub(o.pos).setY(0), way = off.dot(D);
-    const to = o.pos.clone().addScaledVector(D, way - Math.max(-0.35, Math.min(0.35, way))).addScaledVector(off.clone().addScaledVector(D, -way), 0.45);
+    const along = way - Math.max(-0.35, Math.min(0.35, way)), side = off.clone().addScaledVector(D, -way);
+    // Never through another ship: she is hauled only as far as there is open water.
+    const squares = (q: ShipObj, at: THREE.Vector3) => Array.from({ length: q.len }, (_, i) => { const k = i - (q.len - 1) / 2; return new THREE.Vector3(at.x + Math.cos(q.yaw) * k, 0, at.z - Math.sin(q.yaw) * k); });
+    const others = [...this.ships.values()].filter((q) => q !== o && q.side === o.side && q.state === 'afloat').flatMap((q) => squares(q, q.pos));
+    const clear = (at: THREE.Vector3) => squares(o, at).every((a) => others.every((c) => Math.max(Math.abs(a.x - c.x), Math.abs(a.z - c.z)) > 0.9));
+    const to = o.pos.clone();
+    for (let i = 1; i <= 20; i++) { const at = o.pos.clone().addScaledVector(D, along * i / 20); if (!clear(at)) break; to.copy(at); }
+    const aside = to.clone().addScaledVector(side, 0.45);
+    if (clear(aside)) to.copy(aside);
     o.abyss = { t0: performance.now(), from: o.pos.clone(), to, broken: false };
     o.state = 'sinking';
+    this.spectacle(o, to, 4.2);
     const foot = (o.foot ??= this.footprint(o)), n = o.len <= 2 ? 4 : o.len === 3 ? 5 : 6, grips: Grip[] = [];
     for (let i = 0; i < n; i++) {
       // Alternately stern and bow, from amidships outwards.

@@ -1103,3 +1103,89 @@ html.cvd .logPanel li.good span { color: #1f6fa0; }
 .lowq .mael .swirl { mix-blend-mode: normal; animation: none; }
 .lowq .mael.soon { animation: maelSoft 1.4s ease-in-out infinite; }
 @keyframes maelSoft { 50% { opacity: .7; } }
+
+/* ---------- a ship going down in a great way: whatever lies over it stands aside ---------- */
+#hud .card.left, #hud .card.right, #hud .portrait, #hud .capMedal, #hud .top h1.title, #hud .mael, #hud .windg, #hud .status { transition: opacity .45s; }
+#hud .aside { opacity: .1 !important; }
+
+/* ---------- small screens: phones either way up, and narrow windows (the same test as `small` in hud.ts) ---------- */
+#hud .capMedal, #hud #spinShip, #hud #aimBtn { display: none; }
+#sea, canvas.sea { touch-action: none; }
+@media (max-width: 1000px), (max-height: 480px) {
+  /* The beam: four buttons from side to side; the name board stays in port. */
+  #hud .rail.top { height: 44px; padding: 0; }
+  #hud .top h1.title, #hud .portrait, #hud .capMedal[hidden] { display: none; }
+  #hud .top .turn { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 6px; padding: 0 8px; box-sizing: border-box; }
+  #hud #menuBtn, #hud #howBtn, #hud #logBtn, #hud #quitBtn { position: static; margin: 0; }
+  /* The captains' medals and the two gauges, a pair at each side of the turn. */
+  #hud .capMedal { display: grid; place-items: center; position: absolute; top: 52px; width: 48px; height: 48px; padding: 0; border-radius: 50%; border: 2px solid #b08d3c; background: #1d2a2c center / cover no-repeat; color: var(--amber); font-size: 20px; box-shadow: 0 3px 8px rgba(0, 0, 0, .7); z-index: 5; }
+  #hud .capMedal.face { font-size: 0; }
+  #hud .capMedal.mine { left: 8px; } #hud .capMedal.foe { right: 8px; left: auto; }
+  #hud .capMedal[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--amber), 0 3px 8px rgba(0, 0, 0, .7); }
+  #hud .rail .foe { display: contents; } #hud #foeNote { display: none; }
+  #hud .windg, #hud .mael { top: 52px; transform: scale(.5); transform-origin: 0 0; }
+  #hud .windg { left: 62px; } #hud .mael { left: auto; right: 14px; }
+  #hud .windg .hanger, #hud .mael .hanger { display: none; }
+  #hud .status { top: 52px; width: calc(100% - 232px); white-space: normal; }
+  #hud .status .turnRow { width: auto; flex-wrap: wrap; justify-content: center; gap: 4px 8px; }
+  #hud .status .turnRow .rule { display: none; }
+  #hud .status .turnRow #turnTitle { order: -1; flex: 1 0 100%; font-size: 13px; letter-spacing: .14em; }
+  #hud .status .turnRow .apSeals, #hud .status .turnRow #turnSub { min-width: 0; }
+  #hud .status .turnRow #turnSub { font-size: 10px; letter-spacing: .1em; }
+  #hud .status .apSeals { gap: 3px; } #hud .status .apSeals i { width: 18px; height: 18px; }
+  #hud .status p { font-size: 13px; line-height: 1.2; margin-top: 4px; }
+  #hud .status .clock { width: 100%; }
+  #hud .status .toast { max-width: 100%; font-size: 13px; margin-top: 6px; }
+  /* Each captain's panel, on paper in the middle, while their medal is pressed. */
+  #hud .card.left, #hud .card.right, #hud.with-mine .card.left, #hud.with-foe .card.right { position: absolute; z-index: 20; top: 108px; left: 8px; right: 8px; bottom: auto; width: auto; max-width: 340px; margin: 0; max-height: calc(100% - 124px); overflow-y: auto; }
+  #hud .card.right, #hud.with-foe .card.right { left: auto; width: min(300px, calc(100% - 16px)); box-sizing: border-box; }
+  #hud.sheet-mine .card.left, #hud.sheet-foe .card.right { display: block; }
+  #hud .shopPop { z-index: 24; position: fixed; }
+  #hud .menu { left: 8px; right: 8px; top: 48px; width: auto; max-width: 340px; max-height: calc(100% - 60px); overflow-y: auto; z-index: 26; }
+  #hud .logPanel { left: 8px; right: 8px; top: 48px; width: auto; max-width: 420px; max-height: calc(100% - 60px); box-sizing: border-box; z-index: 26; }
+  /* The desk: the hand on the left, the hourglass in its own corner with the bottle above it. */
+  #hud .rail.bottom { height: 104px; }
+  #hud .belt { --belt-y: 4px; --card-lift: 26px; left: 2px; right: auto; padding: 0; scale: var(--belt-s, .55); transform-origin: 0 100%; width: calc((100vw - 76px) / var(--belt-s, .55)); z-index: 6; }
+  #hud .belt .ocard { flex: none; }
+  #hud .belt .ocard .key { display: none; }
+  #hud .battle .watch { right: 4px; bottom: 4px; padding: 0; width: 68px; justify-content: center; }
+  #hud .glass img { height: 66px; }
+  #hud .glass span { font-size: 9px; letter-spacing: .06em; line-height: 1.1; max-width: 68px; text-align: center; }
+  #hud .battle .say { left: auto; right: 12px; bottom: 112px; }
+  #hud .bottleBtn img { height: 54px; } #hud .bottleBtn span { display: none; }
+  #hud .capstan img { width: 66px; height: 66px; } #hud .capstan span { display: block; font-size: 10px; }
+  #hud #spinShip { display: inline-block; position: absolute; left: 16px; bottom: 34px; padding: 11px 14px; font-size: 11px; }
+  #hud .undoBtn { left: 8px; bottom: 156px; }
+  #hud #aimBtn:not([hidden]) { display: flex; bottom: 114px; padding: 9px 12px; } #hud #aimBtn b { font-size: 16px; line-height: 1; }
+  #hud .herald b { font-size: 26px; } #hud .herald span { font-size: 10px; letter-spacing: .14em; } #hud .herald > div { width: 96vw; }
+  /* Choosing a commander: faces three to a row, the figure over the file, one sheet that scrolls. */
+  .cmdModal .card { padding: 20px 18px; max-height: calc(100dvh - 24px); overflow-y: auto; box-sizing: border-box; }
+  .cmdModal h2 { font-size: 24px; }
+  .cmdModal .cmds { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .cmdModal .cmd { min-width: 0; padding: 8px 2px; font-size: 10px; letter-spacing: .02em; overflow-wrap: anywhere; } .cmdModal .cmd b, .cmdModal .cmd span { font-size: 9px; letter-spacing: 0; }
+  .cmdModal .cmd i.face { width: 50px; height: 50px; }
+  .cmdModal .dossier { display: block; height: auto; overflow: visible; padding: 12px 14px; }
+  .cmdModal .dossier .cmdPic { margin: 0; padding: 0; border: 0; } .cmdModal .dossier .cmdPic img { max-height: 170px; }
+  .cmdModal .dossier .deck { flex-wrap: wrap; gap: 10px 20px; }
+}
+@media (max-height: 480px) {
+  /* A phone lying down: no beam, everything along the edges, the charts side by side in the middle. */
+  #hud .rail.top { background: none; border: 0; box-shadow: none; height: 40px; }
+  #hud .top .turn { justify-content: flex-start; } #hud .top .turn #logBtn { margin-left: auto; }
+  #hud .status { top: 6px; width: min(300px, calc(100% - 420px)); }
+  #hud .capMedal { top: 44px; }
+  #hud .windg, #hud .mael { top: 98px; } #hud .windg { left: 8px; } #hud .mael { right: -40px; }
+  #hud .rail.bottom { height: 78px; }
+  #hud .belt { left: 82px; width: calc((100vw - 164px) / var(--belt-s, .5)); }
+  #hud .battle .watch { bottom: 2px; } #hud .glass img { height: 54px; }
+  #hud .battle .say { right: auto; left: 14px; bottom: 8px; } #hud .bottleBtn img { height: 62px; }
+  #hud .card.left, #hud .card.right, #hud.with-mine .card.left, #hud.with-foe .card.right { top: 44px; max-height: calc(100% - 52px); }
+  #hud .card.left, #hud.with-mine .card.left { left: 62px; } #hud .card.right, #hud.with-foe .card.right { right: 62px; }
+  #hud .undoBtn { bottom: 128px; left: 62px; } #hud #aimBtn:not([hidden]) { bottom: 84px; }
+  #hud .capstan img { width: 48px; height: 48px; } #hud #spinShip { bottom: 20px; }
+  .cmdModal .cmds { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (max-width: 350px) {
+  #hud #menuBtn, #hud #howBtn, #hud #logBtn, #hud #quitBtn { font-size: 8px; letter-spacing: 0; }
+  #hud .status .turnRow #turnTitle { font-size: 12px; letter-spacing: .06em; }
+}
