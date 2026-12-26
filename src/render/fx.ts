@@ -203,6 +203,10 @@ export class Fx {
   splashSmall(p: V) {
     for (let i = 0; i < 12; i++) this.soft.emit(p.clone().add(v3(R(-0.06, 0.06), 0, R(-0.06, 0.06))), v3(R(-0.5, 0.5), R(1.4, 3), R(-0.5, 0.5)), R(0.35, 0.6), R(0.08, 0.16), FOAM, 0.85, { g: -10, drag: 0.6 });
   }
+  /** Spray blown off the crest of a storm wave. */
+  spray(p: V) {
+    for (let i = 0; i < 9; i++) this.soft.emit(p.clone().add(v3(R(-0.15, 0.15), 0, R(-0.25, 0.25))), v3(R(0.6, 1.9), R(0.5, 1.5), R(-0.2, 0.3)), R(0.3, 0.6), R(0.05, 0.12), FOAM, 0.75, { g: -5, drag: 0.8 });
+  }
   /** A shot glancing off iron: a shower of sparks. */
   clang(p: V) {
     for (let i = 0; i < 26; i++) this.glow.emit(p, v3(R(-3.5, 3.5), R(1, 4.5), R(-3.5, 3.5)), R(0.2, 0.5), R(0.08, 0.16), SPARK, 1, { g: -12 });
