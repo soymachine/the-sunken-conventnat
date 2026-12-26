@@ -235,8 +235,8 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
         <div class="phrases" id="phrases" hidden></div>
         <div class="row"><button type="button" class="plaque dark" id="noteCancel">Keep it</button><button type="submit" class="plaque" id="noteSend">Seal &amp; cast</button></div>
       </form>
-      <div class="letter" id="letter" hidden role="dialog" aria-labelledby="letterHead">
-        <div class="card"><p class="meta" id="letterHead">A bottle washes up on your waters</p><p class="ink" id="letterText"></p><p class="sign" id="letterSign"></p><button class="plaque" id="letterOk">Fold it away</button></div>
+      <div class="letter card" id="letter" hidden role="status">
+        <button type="button" id="letterOk" aria-label="Fold it away">×</button><b id="letterSign"></b><p id="letterText"></p>
       </div>
       <div class="herald" id="herald" aria-hidden="true"><div><b></b><span></span></div></div>
       <img class="portrait mine" alt="" hidden draggable="false"><img class="portrait foe" alt="" hidden draggable="false">
@@ -307,7 +307,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       sheet(null);
       if (was && !t.closest('button')) { const eat = (c: Event) => { c.stopPropagation(); }; addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => removeEventListener('click', eat, true), 600); }
     } });
-    addEventListener('resize', () => this.fitHand());
+    addEventListener('resize', () => { this.fitHand(); this.placeLetter(); });
     // Clicking the covenant's seals, once three are lit, takes up the Kraken's card.
     this.q<HTMLElement>('#seals').onclick = () => { if (this.krakenReady) on.mode('kraken'); };
     this.root.querySelectorAll<HTMLElement>('.order').forEach((b) => (b.onclick = () => on.mode(b.dataset.order as Mode)));
@@ -461,7 +461,11 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       on.note(this.phraseList[Number(b.dataset.i)]); showCompose(false);
     };
     compose.onsubmit = (e) => { e.preventDefault(); if (noteText.hidden || !noteText.value.trim()) return; on.note(noteText.value); noteText.value = ''; this.q('#noteCount').textContent = '0 / 80'; showCompose(false); };
-    this.q<HTMLElement>('#letterOk').onclick = () => { this.q<HTMLElement>('#letter').hidden = true; on.letterRead(); };
+    this.q<HTMLElement>('#letter').onclick = () => this.foldLetter();
+    // While it is being pointed at it stays.
+    this.q<HTMLElement>('#letter').onpointerenter = () => clearTimeout(this.letterTimer);
+    this.q<HTMLElement>('#letter').onpointerleave = () => this.letterFor(3);
+    this.onLetterRead = on.letterRead;
     this.q<HTMLElement>('#belt').onclick = (e) => {
       const b = (e.target as Element).closest<HTMLElement>('button'); if (!b) return;
       if (!b.classList.contains('off')) { on.mode(b.dataset.tool as Mode); return; }
@@ -762,12 +766,52 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     setTimeout(() => this.nextHerald(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 2150);
   }
 
-  /** A bottle has washed up: unroll its letter. */
+  /** A word over a square of the chart, for a moment. */
+  tag(at: { x: number; y: number }, text: string, cls: string) {
+    const t = document.createElement('span');
+    t.className = `chartTag ${cls}`; t.textContent = text;
+    t.style.left = at.x + 'px'; t.style.top = at.y + 'px';
+    this.root.append(t);
+    setTimeout(() => t.remove(), 2400);
+  }
+
+  private letterTimer = 0;
+  private onLetterRead: () => void = () => {};
+  /**
+   * A bottle has washed up: its letter shows as a note under the enemy's panel (on small screens, under their medal),
+   * clear of the charts. It folds itself away after a while; the log keeps the words.
+   */
   letter(text: string, from: string) {
     this.q('#letterText').textContent = `“${text}”`;
-    this.q('#letterSign').textContent = `— ${from}`;
+    this.q('#letterSign').textContent = from;
+    this.logEntries.push({ text: `${from}: “${text}”`, kind: '', round: this.round });
+    if (!this.q<HTMLElement>('#logPanel').hidden) this.paintLog();
     const l = this.q<HTMLElement>('#letter');
     l.hidden = false; l.classList.remove('open'); void l.offsetWidth; l.classList.add('open');
+    this.placeLetter();
+    this.letterFor(7 + text.length * 0.06);
+  }
+  private letterFor(secs: number) {
+    clearTimeout(this.letterTimer);
+    if (!this.q<HTMLElement>('#letter').hidden) this.letterTimer = window.setTimeout(() => this.foldLetter(), secs * 1000);
+  }
+  private foldLetter() {
+    clearTimeout(this.letterTimer);
+    const l = this.q<HTMLElement>('#letter');
+    if (l.hidden) return;
+    l.hidden = true; this.onLetterRead();
+  }
+  private placeLetter() {
+    const l = this.q<HTMLElement>('#letter');
+    if (l.hidden) return;
+    const by = this.q<HTMLElement>(small.matches ? '.capMedal.foe' : '.card.right').getBoundingClientRect();
+    // On a phone lying down there is no room below the medal: beside it, then.
+    const beside = small.matches && innerHeight <= 480;
+    l.classList.toggle('beside', beside);
+    l.style.right = (beside ? innerWidth - by.left + 12 : Math.max(8, innerWidth - by.right)) + 'px';
+    l.style.top = (beside ? by.top : Math.min(by.bottom + 12, innerHeight - l.offsetHeight - 8)) + 'px';
+    // On small screens the passing notices go under it.
+    this.root.style.setProperty('--note', l.offsetHeight + 'px');
   }
 
   /** A small floating order beside a ship (right-click); null hides it. */
@@ -1119,7 +1163,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     void t.offsetWidth; // restart the fade
     t.style.animation = '';
   }
-  clearLog() { this.q('#toast').className = 'toast'; this.setVerdict(''); this.logEntries = []; this.prevHand = null; this.prevAp = this.prevGold = this.prevSeals = -1; this.toggleLog(false); }
+  clearLog() { this.foldLetter(); this.q('#toast').className = 'toast'; this.setVerdict(''); this.logEntries = []; this.prevHand = null; this.prevAp = this.prevGold = this.prevSeals = -1; this.toggleLog(false); }
   private paintLog() {
     const ol = this.q('#logPanel ol');
     ol.innerHTML = this.logEntries.length

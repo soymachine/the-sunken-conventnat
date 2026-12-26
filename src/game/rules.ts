@@ -66,7 +66,9 @@ type Placed = Pick<Ship, 'x' | 'y' | 'dir' | 'len'>;
 export type ShotOutcome = 'miss' | 'hit' | 'sunk' | 'wreck' | 'clang' | 'flood';
 export interface CellResult { x: number; y: number; r: ShotOutcome; ship?: Revealed;
   /** The shot struck the merchantman: a crate of cargo is plundered. */
-  cargo?: true }
+  cargo?: true;
+  /** The ball was turned aside: the square of open water it glanced off to. */
+  skip?: XY }
 
 /** Seals needed to summon the Kraken, and the round the maelstrom begins (classic battles). */
 export const KRAKEN_SEALS = 3;
@@ -262,6 +264,19 @@ export function resolveAttack(ships: Ship[], cells: XY[], chain: boolean, shield
   }
   return { results, chained, lost: ships.every((s) => s.sunk), shielded };
 }
+
+/** How far a ball turned aside may fly on, in squares. */
+export const SKIP_MIN = 2, SKIP_MAX = 4.5;
+/**
+ * Where a ball turned aside at (x, y) falls: a square of open water not far off, any of them alike, so it tells
+ * nothing of how the ship lies. `known` rules out squares that would tell nothing new.
+ */
+export function ricochet(ships: Ship[], x: number, y: number, known: (x: number, y: number) => boolean, rnd: () => number): XY | undefined {
+  const at: XY[] = [];
+  for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) if (skipInReach(x, y, a, b) && !known(a, b) && !shipAt(ships, a, b)) at.push([a, b]);
+  return at[Math.floor(rnd() * at.length)];
+}
+export const skipInReach = (x: number, y: number, a: number, b: number) => { const d = Math.hypot(a - x, b - y); return inBoard(a, b) && d >= SKIP_MIN && d <= SKIP_MAX; };
 
 /** Number of cells holding a ship still afloat inside the zone centred on (x, y). */
 export function countScan(ships: Ship[], x: number, y: number): number {

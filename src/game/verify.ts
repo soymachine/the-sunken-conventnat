@@ -1,7 +1,7 @@
 // After the battle each captain reveals their placement and hidden moves.
 // Replaying them against the public log shows whether every answer was honest.
 import { Act, Mode, Msg, Placement, commitHash, dropSquare, newPub, reduce } from './engine';
-import { CellResult, FLEETS, N, Revealed, driftFleet, headingOf, safe, Role, Ship, XY, countScan, soundCount, inZone, peekShips, fits, inKraken, legalPlacement, repairShip, resolveAttack, maelstromPush, sailShip, shipCells, turnShip, turnCost } from './rules';
+import { CellResult, FLEETS, N, Revealed, driftFleet, headingOf, safe, Role, Ship, XY, countScan, soundCount, inZone, peekShips, fits, inKraken, legalPlacement, repairShip, resolveAttack, maelstromPush, shipAt, skipInReach, sailShip, shipCells, turnShip, turnCost } from './rules';
 
 // Compare by value: a database may hand objects back with their keys in another order.
 const sig = (rs: CellResult[]) => rs.map((r) => [r.x, r.y, r.r, r.ship ? [r.ship.kind, r.ship.x, r.ship.y, r.ship.dir] : 0, r.cargo ? 1 : 0].join()).join('|');
@@ -118,6 +118,8 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
       expect = null;
     }
     if (m.by === who && m.t === 'result' && expect !== null) {
+      // Where a ball turned aside fell must have been open water (an older client does not say).
+      if ((m.results || []).some((r) => r.skip && (r.r !== 'clang' || !skipInReach(r.x, r.y, r.skip[0], r.skip[1]) || shipAt(ships, r.skip[0], r.skip[1])))) return 'a glancing ball was reported falsely';
       if (sig(m.results || []) !== expect) return m.kraken ? 'the Kraken\'s strike was answered falsely' : 'a shot was answered falsely';
       expect = null;
     }

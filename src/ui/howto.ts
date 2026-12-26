@@ -28,7 +28,7 @@ const SECTIONS: Section[] = [
   { title: { en: 'Firing and damage', es: 'Disparar y daños' }, body: [
     { en: 'Fire at a square of enemy water and see what comes back. Hits pay doubloons, and sinking a ship pays more.', es: 'Dispara a una casilla de agua enemiga y mira qué responde. Los impactos dan doblones, y hundir un barco da más.' },
     { paint: paintDamage },
-    { en: 'Ships do not sit still: one that has been hit may sail away before your next shot. The Ironclad\'s plate turns the first ball aside.', es: 'Los barcos no se quedan quietos: uno tocado puede huir antes de tu próximo disparo. El blindaje del Acorazado desvía la primera bala.' },
+    { en: 'Ships do not sit still: one that has been hit may sail away before your next shot. The Ironclad\'s plate turns the first ball aside: it bounces off and falls on a square of open water, so you learn both.', es: 'Los barcos no se quedan quietos: uno tocado puede huir antes de tu próximo disparo. El blindaje del Acorazado desvía la primera bala: rebota y cae en una casilla de agua, y así sabes las dos cosas.' },
     { img: 'fire' },
   ] },
   { title: { en: 'Sailing and turning', es: 'Navegar y virar' }, body: [
