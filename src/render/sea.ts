@@ -5,7 +5,39 @@ import { NOISE, noiseTexture } from './noise';
 
 /** Swell height at a world position. The ships ride the same function the shader draws. */
 export const waveH = (x: number, z: number, t: number) =>
-  0.17 * Math.sin(x * 0.42 + t * 0.75) + 0.1 * Math.sin(z * 0.55 - t * 0.6 + x * 0.22) + 0.03 * Math.sin((x + z) * 1.3 + t * 1.4) + choppy(x, z, t);
+  0.17 * Math.sin(x * 0.42 + t * 0.75) + 0.1 * Math.sin(z * 0.55 - t * 0.6 + x * 0.22) + 0.03 * Math.sin((x + z) * 1.3 + t * 1.4) + choppy(x, z, t) + galeH(x, z, t);
+
+/**
+ * The sea under the storm front: short, steep waves over its rows, on both charts. `y0` and `rows` are the band in
+ * chart squares, `k` how far they have risen (0 flat), `at` the top left corner of each chart in the world.
+ */
+export const gale = { y0: 0, rows: 0, k: 0, at: [] as { x: number; z: number }[] };
+/** One frame: the waves rise and fall with the storm, and travel with the front when it moves on. */
+export function stepGale(dt: number, band: { row: number; rows: number } | null, at: { x: number; z: number }[]) {
+  gale.at = at;
+  if (band) {
+    if (gale.k < 0.02) { gale.y0 = band.row; gale.rows = band.rows; }
+    const e = 1 - Math.exp(-dt * 1.8);
+    gale.y0 += (band.row - gale.y0) * e; gale.rows += (band.rows - gale.rows) * e;
+  }
+  gale.k += ((band ? 1 : 0) - gale.k) * (1 - Math.exp(-dt * 1.4));
+  if (!band && gale.k < 0.004) gale.k = 0;
+}
+const step01 = (a: number, b: number, v: number) => { const u = Math.max(0, Math.min(1, (v - a) / (b - a))); return u * u * (3 - 2 * u); };
+/** How much of the storm's sea there is at a world position, 0 to 1. The shader has the same two functions. */
+export function galeAt(x: number, z: number) {
+  if (gale.k <= 0) return 0;
+  for (const o of gale.at) {
+    const px = x - o.x, py = z - o.z;
+    if (px < -0.5 || py < -0.5 || px > N + 0.5 || py > N + 0.5) continue;
+    return gale.k * step01(gale.y0 - 0.3, gale.y0 + 0.3, py) * step01(gale.y0 + gale.rows + 0.3, gale.y0 + gale.rows - 0.3, py);
+  }
+  return 0;
+}
+function galeH(x: number, z: number, t: number) {
+  const g = galeAt(x, z);
+  return g > 0 ? g * (0.25 * Math.sin(x * 1.35 - t * 2.9 + 0.7 * Math.sin(z * 0.9 + t * 0.8)) + 0.07 * Math.sin(x * 2.9 + z * 1.7 + t * 4.1)) : 0;
+}
 
 let patchT = NaN;
 const patches = new Float64Array(9);
@@ -87,6 +119,9 @@ uniform float uTime;
 ${TIDE}
 varying vec2 vUv;
 varying float vShade;
+// The storm's sea (see galeH() in sea.ts): uGale = (first row, rows, strength); vGale = how much of it, and its crests.
+uniform vec3 uGale;
+varying vec2 vGale;
 void main() {
   vUv = uv;
   vec4 w = modelMatrix * vec4(position, 1.0);
@@ -107,6 +142,14 @@ void main() {
     float ph = uTime * 1.9 + fk * 1.3 + (w.x + w.z) * 0.9;
     w.y += g * sin(ph);
     rough += g * 0.9 * cos(ph);
+  }
+  vGale = vec2(0.0);
+  if (uGale.z > 0.0) {
+    float g = uGale.z * smoothstep(uGale.x - 0.3, uGale.x + 0.3, tp.y) * (1.0 - smoothstep(uGale.x + uGale.y - 0.3, uGale.x + uGale.y + 0.3, tp.y));
+    float g1 = w.x * 1.35 - uTime * 2.9 + 0.7 * sin(w.z * 0.9 + uTime * 0.8), g2 = w.x * 2.9 + w.z * 1.7 + uTime * 4.1;
+    w.y += g * (0.25 * sin(g1) + 0.07 * sin(g2));
+    rough += g * (0.34 * cos(g1) + 0.2 * cos(g2)) * 0.8;
+    vGale = vec2(g, 0.78 * sin(g1) + 0.22 * sin(g2));
   }
   vShade = 0.17 * 0.42 * cos(a) + 0.1 * (0.22 - 0.55) * cos(b) + 0.03 * 1.3 * cos(c) * 0.5 + rough * 0.35;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -144,6 +187,7 @@ uniform vec2 uWind, uWindB;
 uniform float uGust, uDrift, uDriftB, uWindMix;
 varying vec2 vUv;
 varying float vShade;
+varying vec2 vGale;
 const vec3 INK = vec3(0.004, 0.003, 0.002);
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 ${NOISE}
@@ -270,6 +314,14 @@ void main() {
     col = mix(col, INK, st * 0.38);
     col = mix(col, vec3(0.93, 0.9, 0.8), st * drop * 0.55);
     col += st * uFlash * vec3(0.9, 0.8, 0.55);
+    }
+    // Its seas break: torn foam along every crest, streaks of it blown down the backs, the troughs near black.
+    if (vGale.x > 0.01) {
+      float torn = noise(p * vec2(7.0, 11.0) + vec2(-uTime * 3.0, uTime * 0.5) + 40.0), lace = noise(p * 17.0 + vec2(-uTime * 4.0, uTime) + 90.0);
+      float cap = smoothstep(0.6, 1.05, vGale.y + (torn - 0.5) * 0.9) * smoothstep(0.32, 0.55, lace + 0.25 * vGale.y);
+      float blown = smoothstep(0.66, 0.8, noise(vec2(p.x * 1.6 - uTime * 2.4, p.y * 15.0) + 20.0)) * smoothstep(-0.5, 0.5, vGale.y);
+      col = mix(col, INK, vGale.x * 0.45 * smoothstep(-0.1, -0.95, vGale.y));
+      col = mix(col, vec3(0.95, 0.93, 0.85), vGale.x * clamp(cap * 0.7 + blown * 0.2, 0.0, 0.9));
     }
     // High tide: a crest of foam sweeps across, leaving the paper soaked behind it to dry.
     if (uTide.w > 0.0) {
@@ -421,7 +473,7 @@ export class Sea {
     this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
-      uniforms: { uNoise: { value: noiseTexture() }, uMap: { value: chartTexture(enemy) }, uEnergy: { value: this.tex }, uTime: { value: 0 }, uEnemy: { value: enemy ? 1 : 0 }, uN: { value: N }, uNight: { value: 0 }, uRing: { value: 0 }, uDoom: { value: 0 }, uDoomStyle: { value: Sea.doomStyle }, uFlash: { value: 0 }, uStorm: { value: new THREE.Vector2(0, 0) }, uWind: { value: new THREE.Vector2(1, 0) }, uWindB: { value: new THREE.Vector2(1, 0) }, uWindMix: { value: 0 }, uGust: { value: 0 }, uDrift: { value: 0 }, uDriftB: { value: 0 }, uTide: { value: new THREE.Vector4(1, 0, -99, 0) }, uPeek: { value: new THREE.Vector4(0, 0, 0, 0) }, uScan: { value: new THREE.Vector4(0, 0, -99, 0) }, uZone: { value: ZONE + 0.5 }, uScanCol: { value: new THREE.Color(1, 0.8, 0.4) }, uHl: { value: this.hlTex }, uBox: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxCol: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxN: { value: 0 },
+      uniforms: { uNoise: { value: noiseTexture() }, uMap: { value: chartTexture(enemy) }, uEnergy: { value: this.tex }, uTime: { value: 0 }, uEnemy: { value: enemy ? 1 : 0 }, uN: { value: N }, uNight: { value: 0 }, uRing: { value: 0 }, uDoom: { value: 0 }, uDoomStyle: { value: Sea.doomStyle }, uFlash: { value: 0 }, uStorm: { value: new THREE.Vector2(0, 0) }, uGale: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector2(1, 0) }, uWindB: { value: new THREE.Vector2(1, 0) }, uWindMix: { value: 0 }, uGust: { value: 0 }, uDrift: { value: 0 }, uDriftB: { value: 0 }, uTide: { value: new THREE.Vector4(1, 0, -99, 0) }, uPeek: { value: new THREE.Vector4(0, 0, 0, 0) }, uScan: { value: new THREE.Vector4(0, 0, -99, 0) }, uZone: { value: ZONE + 0.5 }, uScanCol: { value: new THREE.Color(1, 0.8, 0.4) }, uHl: { value: this.hlTex }, uBox: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxCol: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBoxN: { value: 0 },
         uHull: { value: Array.from({ length: 14 }, () => new THREE.Vector4()) }, uHull2: { value: Array.from({ length: 14 }, () => new THREE.Vector4()) }, uHullN: { value: 0 }, uWake: { value: Sea.wake } },
     });
     const geo = new THREE.PlaneGeometry(N + 1, N + 1, 96, 96);
@@ -524,6 +576,7 @@ export class Sea {
     for (let i = 0; i < this.energy.length; i++) { this.energy[i] *= k; this.bytes[i] = this.energy[i] * 255; }
     this.tex.needsUpdate = true;
     this.mat.uniforms.uTime.value = t;
+    (this.mat.uniforms.uGale.value as THREE.Vector3).set(gale.y0, gale.rows, gale.k);
     const u = this.mat.uniforms;
     u.uNight.value += (this.night - u.uNight.value) * Math.min(1, dt * 1.6);
     u.uFlash.value *= Math.exp(-dt * 9);

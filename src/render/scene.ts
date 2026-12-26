@@ -11,7 +11,7 @@ import { Post } from './post';
 import { Pixel } from './pixel';
 import { HOLE_Y, REACH, breach, breachTime, foam } from './breach';
 import { BLAST, SINK_KIND, loadSinkFx } from './sinkfx';
-import { Sea, waveH } from './sea';
+import { Sea, gale, galeAt, stepGale, waveH } from './sea';
 import { Finale } from './finale';
 import { ShipModel, buildShip, loadPropModels, loadShipModels, propModel, setShipTime } from './ships';
 
@@ -826,6 +826,14 @@ export class SeaScene {
 
   /* ---------- per-frame ---------- */
   private frame(dt: number, t: number) {
+    // Under the storm front the sea runs high, on both charts (kept flat when motion is to be kept down).
+    const st = this.stormy && !calm ? this.last?.pub.storm : undefined;
+    stepGale(dt, st ? { row: st.row, rows: st.rows ?? 3 } : null, [origin.own, origin.enemy]);
+    if (gale.k > 0.3 && Math.random() < dt * 2.2 * gale.rows * gale.k) {
+      // Spray torn off a crest.
+      const o = Math.random() < 0.5 ? origin.own : origin.enemy, x = o.x + Math.random() * N, z = o.z + gale.y0 + (0.15 + 0.7 * Math.random()) * gale.rows, y = waveH(x, z, t);
+      if (y > 0.12) this.fx.spray(new THREE.Vector3(x, y + 0.05, z));
+    }
     setShipTime(t);
     this.embers.length = 0;
     const k = 1 - Math.exp(-dt * 7);
@@ -957,6 +965,11 @@ export class SeaScene {
       if (c.userData.drape) { this.drape(c as THREE.Mesh, swell); continue; }
       c.userData.y0 ??= c.position.y;
       c.position.y = c.userData.y0 + swell(c.position.x, c.position.z);
+      // A flat mark lies along the wave under it, or a steep one would cut through it.
+      if (c.userData.flat) {
+        const { x, z } = c.position, on = !calm && galeAt(x, z) > 0;
+        c.rotation.z = on ? Math.atan((swell(x + 0.2, z) - swell(x - 0.2, z)) / 0.4) : 0; c.rotation.x = on ? -Math.atan((swell(x, z + 0.2) - swell(x, z - 0.2)) / 0.4) : 0;
+      }
     }
     for (const sh of this.shadowPlanes) if (sh.visible) this.drape(sh, swell);
     for (const g of this.ghosts.children) g.position.y = (g.userData.y0 ?? 0) + swell(g.position.x, g.position.z);
@@ -1181,6 +1194,7 @@ export class SeaScene {
     if (!mat) this.inks.set(k, (mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })));
     const m = new THREE.Mesh(geo, mat);
     m.position.set(at.x, y, at.z);
+    m.userData.flat = true;
     this.marks.add(m);
     return m;
   }
