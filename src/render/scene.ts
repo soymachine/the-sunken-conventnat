@@ -9,6 +9,7 @@ import { Grip, Kraken } from './kraken';
 import { Weather } from './weather';
 import { Post } from './post';
 import { Pixel } from './pixel';
+import { HOLE_Y, REACH, breach, breachTime, foam } from './breach';
 import { BLAST, SINK_KIND, loadSinkFx } from './sinkfx';
 import { Sea, waveH } from './sea';
 import { Finale } from './finale';
@@ -146,7 +147,7 @@ interface ShipObj {
   /** The fire inside her, about to reach the magazine: 0 to 1. */
   charge?: number;
   /** Her sinking was started by the blow itself (sinkNow): the redraw that follows leaves her alone. */
-  handled?: boolean; lift: number; fires: THREE.Vector3[]; /** Holed sections (along her hull), pouring water. */ leaks: number[]; cells: [number, number][]; fresh: boolean;
+  handled?: boolean; list?: number; trim?: number; lift: number; fires: THREE.Vector3[]; /** Holed sections: where the stream from each meets the sea, and which side it is on. */ leaks: { at: THREE.Vector3; out: number; since: number; foam: THREE.Mesh }[]; cells: [number, number][]; fresh: boolean;
   /** Smoothed speed over the water, for the wake. */
   way?: number;
   /** A turn under way: she swings round the square she turns about (`at`), from `from` (position and yaw) by `by`. */
@@ -852,21 +853,26 @@ export class SeaScene {
       const sea = this.seas[o.side], p = o.root.position;
       // A ship sunk by the last blow stays afloat a beat (she has just been hit), then her magazine goes up.
       if (o.state === 'afloat' && o.sinkAt !== undefined && !o.handled && this.time >= o.sinkAt) {
-        o.state = 'sinking'; this.sound('sink'); if (SINKING[o.kind].steam) this.sound('steam');
-        this.magazine(o.pos.clone(), o.side, o.len);
+        // One given to the deep goes as any other does.
+        this.fate(o); this.sinkNow(o);
       }
       if (o.state === 'afloat') {
         // A moving hull leaves a wake and heels into its turn.
         const speed = before.distanceTo(p) / Math.max(dt, 1e-3), turning = Math.abs(swing);
         if (speed > 0.3 && !Sea.wake) sea.bump(Math.floor(before.x - origin[o.side].x), Math.floor(before.z - origin[o.side].z), 0.06);
         const bob = calm ? 0 : 1;
+        // Water in her: she settles, heels towards her holes and is heavy by that end.
+        const low = o.kind === 'ironclad' ? 0.05 : 0.11; // her deck is nearly awash as it is
+        let list = 0, trim = 0;
+        for (const l of o.leaks) { list += l.out * low; trim -= (l.at.x / o.len) * low; }
+        o.list = (o.list ?? 0) + (list - (o.list ?? 0)) * Math.min(1, dt * 0.9); o.trim = (o.trim ?? 0) + (trim - (o.trim ?? 0)) * Math.min(1, dt * 0.9);
         // Ride the bending chart: rise with it and lean with its slope along and across the hull.
         const cy = Math.cos(o.root.rotation.y), sy = Math.sin(o.root.rotation.y), half = o.len * 0.35;
         const fore = waveH(p.x + cy * half, p.z - sy * half, t) - waveH(p.x - cy * half, p.z + sy * half, t);
         const beam = waveH(p.x + sy * 0.3, p.z + cy * 0.3, t) - waveH(p.x - sy * 0.3, p.z - cy * 0.3, t);
-        o.tilt.position.y += (waveH(p.x, p.z, t) * bob + o.lift - o.tilt.position.y) * Math.min(1, k * 2);
-        o.tilt.rotation.x = bob * (0.04 * Math.sin(t * 1.25 + o.phase) - Math.atan2(beam, 0.6)) + turning * 0.5;
-        o.tilt.rotation.z = bob * (0.015 * Math.sin(t * 0.9 + o.phase * 2.3) + Math.atan2(fore, half * 2)) - Math.min(0.06, speed * 0.02);
+        o.tilt.position.y += (waveH(p.x, p.z, t) * bob + o.lift - Math.abs(o.list) * 0.3 - o.tilt.position.y) * Math.min(1, k * 2);
+        o.tilt.rotation.x = bob * (0.04 * Math.sin(t * 1.25 + o.phase) - Math.atan2(beam, 0.6)) + turning * 0.5 + o.list;
+        o.tilt.rotation.z = bob * (0.015 * Math.sin(t * 0.9 + o.phase * 2.3) + Math.atan2(fore, half * 2)) - Math.min(0.06, speed * 0.02) + o.trim;
         if (o.danger) {
           const pulse = 0.5 + 0.5 * Math.sin(t * (o.danger === 'drowned' ? 6 : 3.5));
           for (const m of o.model.mats) { m.uniforms.uTint.value.setHex(C.amber); m.uniforms.uTintAmt.value = (o.danger === 'drowned' ? 0.3 : 0.15) + 0.35 * pulse; }
@@ -913,14 +919,19 @@ export class SeaScene {
         if (o.half) this.broken(o, u, waveH(p.x, p.z, t) * (calm ? 0 : 1));
       }
       if (o.state !== 'wreck') for (const f of o.fires) this.embers.push(o.tilt.localToWorld(f.clone()));
-      // Water pours from both sides of every holed section.
-      if (o.state === 'afloat' && o.leaks.length) {
-        const beam = (o.foot ??= this.footprint(o)).beam, yaw = o.root.rotation.y;
-        for (const x of o.leaks) for (const sd of [1, -1]) this.fx.leak(o.tilt.localToWorld(new THREE.Vector3(x, o.model.deckY * 0.75, sd * beam)), new THREE.Vector3(Math.sin(yaw) * sd, 0, Math.cos(yaw) * sd), dt);
+      // Water pours from every hole; where it falls, the sea froths.
+      for (const l of o.leaks) {
+        l.foam.visible = o.state === 'afloat';
+        if (o.state !== 'afloat') continue;
+        const w = o.tilt.localToWorld(l.at.clone()), yaw = o.root.rotation.y, age = t - l.since;
+        w.x += Math.sin(yaw) * l.out * 0.06; w.z += Math.cos(yaw) * l.out * 0.06; w.y = waveH(w.x, w.z, t) + 0.1;
+        l.foam.position.copy(o.root.worldToLocal(w.clone()));
+        this.fx.leak(w, new THREE.Vector3(Math.sin(yaw) * l.out, 0, Math.cos(yaw) * l.out), dt, age < 2.5 ? 3 - age * 0.8 : 1);
       }
     }
     for (const e of this.embers0) this.embers.push(e);
     for (const e of this.embers) this.fx.ember(e, dt);
+    breachTime(calm ? 0 : t);
     for (const w of this.wells) this.fx.well(w, dt);
     this.flames.forEach((f, i) => { f.scale.y = 1 + 0.22 * Math.sin(t * 9 + i * 1.7); });
     for (const p of this.puffs) { p.s.position.set(p.base.x + 0.5 * Math.sin(t * 0.3 + p.ph), p.base.y + 0.12 * Math.sin(t * 0.5 + p.ph * 2), p.base.z + (p.dz ?? 0.4) * Math.cos(t * 0.24 + p.ph)); }
@@ -1114,17 +1125,21 @@ export class SeaScene {
   private decorate(o: ShipObj, chartHits: boolean[], chained: boolean, rev = false, chartFloods: boolean[] = []) {
     const hits = rev ? [...chartHits].reverse() : chartHits, n = chartHits.length;
     const holed = hits.map((h, i) => h && !!chartFloods[rev ? n - 1 - i : i]);
-    const key = hits.map((h, i) => (holed[i] ? 2 : h ? 1 : 0)).join('') + (chained ? 'c' : '');
+    // The hole is drawn on the side that is seen: which one that is changes as she turns.
+    const toUs = Math.cos(o.yaw) > 0.5 ? 1 : Math.cos(o.yaw) < -0.5 ? -1 : Math.sin(o.yaw) * (o.pos.x > 0 ? -1 : 1) >= 0 ? 1 : -1;
+    const key = hits.map((h, i) => (holed[i] ? (toUs > 0 ? 3 : 2) : h ? 1 : 0)).join('') + (chained ? 'c' : '');
     if (key === o.decorKey) return;
     o.decorKey = key;
     for (const c of o.decor.children) { const i = this.flames.indexOf(c); if (i >= 0) this.flames.splice(i, 1); }
     o.decor.clear();
+    const old = o.leaks;
+    for (const l of old) o.root.remove(l.foam);
     o.fires = []; o.leaks = [];
     o.model.crates.forEach((c, i) => { c.visible = !hits[i]; });
     hits.forEach((h, i) => {
       if (!h) return;
       // The sea coming in has put the fire out: a holed section spouts water instead.
-      if (holed[i]) { o.leaks.push(i + 0.5 - o.len / 2); return; }
+      if (holed[i]) { this.hole(o, i + 0.5 - o.len / 2, toUs, old.find((l) => Math.abs(l.at.x - (i + 0.5 - o.len / 2)) < 0.4)?.since ?? (o.fresh ? -9 : this.time)); return; }
       const at = new THREE.Vector3(i + 0.5 - o.len / 2, o.model.deckY + 0.05, 0);
       const flame = new THREE.Mesh(G.flame, M.flame);
       flame.position.copy(at).setY(at.y + 0.22);
@@ -1133,6 +1148,28 @@ export class SeaScene {
       o.fires.push(at.clone().setY(at.y + 0.3));
     });
     if (chained) for (const x of [-o.len / 2 + 0.5, o.len / 2 - 0.5]) { const r = new THREE.Mesh(G.torus, M.chain); r.position.set(x, o.model.deckY + 0.08, 0); o.decor.add(r); }
+  }
+
+  /** Tear a hole in her side at `x` along her keel, and let the water out of it. */
+  private hole(o: ShipObj, x: number, out: number, since: number) {
+    // Find the planks: a line in from abeam, at the height of the hole. Near bow and stern the hull falls away, so look inboard until it meets her.
+    o.tilt.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster(), side = new THREE.Vector3(0, 0, -out).transformDirection(o.tilt.matrixWorld);
+    const at = new THREE.Vector3(x, HOLE_Y, out * (o.foot ??= this.footprint(o)).beam), n = new THREE.Vector3(0, 0, out);
+    for (const dx of [0, 0.12, 0.24, 0.36, 0.5]) {
+      const lx = x - Math.sign(x) * dx;
+      ray.set(o.tilt.localToWorld(new THREE.Vector3(lx, HOLE_Y, out * 2)), side);
+      const h = ray.intersectObject(o.model.body, true).find((q) => q.distance < 2.05);
+      if (!h) continue;
+      at.copy(o.tilt.worldToLocal(h.point.clone()));
+      if (h.face) { n.copy(h.face.normal).transformDirection(h.object.matrixWorld).transformDirection(o.tilt.matrixWorld.clone().invert()); n.y = 0; if (n.z * out < 0.35) n.set(0, 0, out); n.normalize(); }
+      break;
+    }
+    const b = breach(o.kind === 'ironclad');
+    b.scale.setScalar(1.25); b.position.copy(at); b.rotation.y = Math.atan2(n.x, n.z);
+    o.decor.add(b);
+    const f = foam(0.95); o.root.add(f);
+    o.leaks.push({ at: at.clone().addScaledVector(n, REACH * 1.25).setY(0), out, since, foam: f });
   }
 
   /* ---------- marks ---------- */
@@ -1157,7 +1194,7 @@ export class SeaScene {
       else if (side === 'enemy') {
         this.flat(G.disc, s.result === 'clang' ? C.brass : C.wax, fade, at, 0.1);
         if (s.result === 'clang') this.flat(G.ring2, C.ink, fade, at, 0.11);
-        else if (!s.sunk && s.flood) { if (age <= 1) this.wells.push(new THREE.Vector3(at.x, 0.15, at.z)); }
+        else if (!s.sunk && s.flood) { if (age <= 1) { this.wells.push(new THREE.Vector3(at.x, 0.15, at.z)); const f = foam(1.5, true); f.position.set(at.x, 0.16, at.z); this.marks.add(f); } }
         else if (!s.sunk && age <= 1) {
           const flame = new THREE.Mesh(G.flame, M.flame);
           flame.position.set(at.x, 0.33, at.z);
@@ -1431,7 +1468,7 @@ export class SeaScene {
 
   /* ---------- effects ---------- */
   /** Fire a shot at a cell and play out how it lands. Resolves on impact. */
-  shot(target: Cell, outcome: ShotOutcome): Promise<void> {
+  shot(target: Cell, outcome: ShotOutcome, skip?: [number, number]): Promise<void> {
     const to = cellCenter(target);
     const doomed = outcome === 'sunk' ? this.doomedAt(target) : null;
     let from: THREE.Vector3;
@@ -1440,7 +1477,7 @@ export class SeaScene {
     if (target.side === 'enemy' && armed.length) {
       // One of the armed ships swings her deck gun onto the target and fires from its muzzle.
       const g = armed[Math.floor(Math.random() * armed.length)];
-      const shot = this.layGun(g, to).then(() => this.fly(g.model.gun!.muzzle.getWorldPosition(new THREE.Vector3()), to, target, outcome, g, doomed)).finally(() => { g.laying = false; });
+      const shot = this.layGun(g, to).then(() => this.fly(g.model.gun!.muzzle.getWorldPosition(new THREE.Vector3()), to, target, outcome, g, doomed, skip)).finally(() => { g.laying = false; });
       return this.watchSinking(shot, doomed);
     }
     if (target.side === 'enemy' && guns.length) {
@@ -1453,14 +1490,14 @@ export class SeaScene {
       const c = cellCenter({ side: 'enemy', x: 2 + Math.random() * (N - 4), y: 2 + Math.random() * (N - 4) });
       from = c.setY(0.6);
     }
-    const shot = this.fly(from, to, target, outcome, undefined, doomed);
-    return target.side === 'enemy' ? this.watchSinking(shot, doomed) : shot;
+    const shot = this.fly(from, to, target, outcome, undefined, doomed, skip);
+    return this.watchSinking(shot, doomed);
   }
 
-  /** The enemy ship this shot sinks is watched close up: the camera moves in while the ball flies, holds on the
+  /** In the old style, the enemy ship this shot sinks is watched close up: the camera moves in while the ball flies, holds on the
    *  blast and the sinking, then goes back. The shot is done once the view is the player's again. */
   private watchSinking(shot: Promise<void>, doomed: ShipObj | null): Promise<void> {
-    if (!doomed || doomed.side !== 'enemy') return shot;
+    if (!doomed || (doomed.side !== 'enemy' && !this.staged(doomed))) return shot;
     // The view stays put: the shot is done once the worst is over.
     if (this.staged(doomed)) return shot.then(() => new Promise((done) => setTimeout(done, BLAST.style >= 2 ? 4300 : 2900)));
     const look = this.closeUp(doomed.pos, 0.9, 0.9 + BLAST.sinkDelay + SINKING[doomed.kind].dur * 0.75);
@@ -1477,7 +1514,9 @@ export class SeaScene {
     if (target.side === 'own') {
       // Another ship may lie in the same square, long sunk: the one going down now is the one still afloat.
       const at = v.ships.filter((x) => shipCells(x).some(([a, b]) => a === target.x && b === target.y)).map((x) => this.ships.get('o' + x.id)).filter((o) => !!o);
-      return at.find((o) => !this.gone(o)) ?? at[0] ?? null;
+      const own = at.find((o) => !this.gone(o)) ?? at[0] ?? null;
+      if (own && !abyss && !this.gone(own)) this.fate(own);
+      return own;
     }
     // The last one lost there: an older wreck may lie under the same square.
     const s = v.pub.sides[(1 - v.me) as 0 | 1].sunk.filter((x) => shipCells(x).some(([a, b]) => a === target.x && b === target.y)).pop();
@@ -1485,11 +1524,7 @@ export class SeaScene {
     const key = `e${s.kind}:${s.x},${s.y}`, had = this.ships.has(key), o = this.ship(key, s.kind, s.len, 'enemy');
     if (o.state !== 'afloat') return o;
     this.aim(o, s);
-    if (!abyss && this.staged(o) && BLAST.style >= 2 && !o.end) {
-      const others = ENDS.filter((e) => e !== this.lastEnd);
-      o.end = this.lastEnd = BLAST.style === 2 ? others[Math.floor(Math.random() * others.length)] : ENDS[BLAST.style - 3];
-    }
-    if (o.end === 'split') this.double(o);
+    if (!abyss) this.fate(o);
     if (!had) {
       o.revealing = true; this.setReveal(o, 0);
       // Build her shaders now, shadow pass included, while the ball is only leaving the gun: compiled later, the
@@ -1499,6 +1534,13 @@ export class SeaScene {
       o.root.traverse((c) => { c.castShadow = false; });
     }
     return o;
+  }
+  /** Choose which of the great ends she is to have, never the last one again. */
+  private fate(o: ShipObj) {
+    if (!this.staged(o) || BLAST.style < 2 || o.end) return;
+    const others = ENDS.filter((e) => e !== this.lastEnd);
+    o.end = this.lastEnd = BLAST.style === 2 ? others[Math.floor(Math.random() * others.length)] : ENDS[BLAST.style - 3];
+    if (o.end === 'split') this.double(o);
   }
   /** To break in two she needs a second copy of herself; only the prepared models know where amidships is. */
   private double(o: ShipObj) {
@@ -1520,8 +1562,8 @@ export class SeaScene {
     if (BLAST.sinkDelay > 0) setTimeout(go, BLAST.sinkDelay * 1000); else go();
   }
 
-  /** Whether this ship goes in one of the great ways (enemy ships only, and not when motion is to be kept down). */
-  private staged(o: ShipObj) { return !calm && o.side === 'enemy' && BLAST.style > 0; }
+  /** Whether this ship goes in one of the great ways (theirs and mine alike, but not when motion is to be kept down). */
+  private staged(_o: ShipObj) { return !calm && BLAST.style > 0; }
   private beat(after: number, run: () => void) { this.beats.push({ at: performance.now() + after * 1000, run }); this.beats.sort((a, b) => a.at - b.at); }
   /** A point along her hull (−0.5 stern … 0.5 bow), `y` above the water. */
   private along(o: ShipObj, k: number, y: number) { const a = o.yaw; return new THREE.Vector3(o.pos.x + Math.cos(a) * k * o.len, y, o.pos.z - Math.sin(a) * k * o.len); }
@@ -1699,7 +1741,7 @@ export class SeaScene {
   /** Break her in two: a second copy of her keeps the bow, the first the stern. */
   private snap(o: ShipObj, burning = 1) {
     // What was wrong with her whole (flames, water pouring out) no longer has a place on the halves.
-    o.decor.visible = false; o.fires = []; o.leaks = [];
+    o.decor.visible = false; o.fires = []; for (const l of o.leaks) o.root.remove(l.foam); o.leaks = [];
     if (!o.half || o.half.tilt.visible) return;
     o.half.tilt.visible = true;
     for (const m of o.model.mats) m.uniforms.uCut.value.set(-1, burning);
@@ -1739,7 +1781,7 @@ export class SeaScene {
   }
 
   /** The ball's flight and what it does where it lands. */
-  private fly(from: THREE.Vector3, to: THREE.Vector3, target: Cell, outcome: ShotOutcome, gunner?: ShipObj, doomed: ShipObj | null = null): Promise<void> {
+  private fly(from: THREE.Vector3, to: THREE.Vector3, target: Cell, outcome: ShotOutcome, gunner?: ShipObj, doomed: ShipObj | null = null, skip?: [number, number]): Promise<void> {
     if (gunner) {
       const { barrel } = gunner.model.gun!;
       this.fx.muzzle(from);
@@ -1774,6 +1816,38 @@ export class SeaScene {
           this.sinkNow(doomed);
         }
         else this.impact(target, outcome);
+        if (skip) void this.glance(target, skip).then(res); else res();
+      };
+      step();
+    });
+  }
+
+  /** A ball turned aside by iron: it leaps off, red hot and tumbling, skips once on the sea and goes under. */
+  private glance(from: Cell, skip: [number, number]): Promise<void> {
+    const a = cellCenter(from).setY(0.55), to: Cell = { side: from.side, x: skip[0], y: skip[1] }, b = cellCenter(to).setY(0.1), f = this.finale;
+    const way = b.clone().sub(a).setY(0), mid = a.clone().addScaledVector(way, 0.74).setY(0.12);
+    this.fx.glance(a, way.clone().normalize());
+    f.ring(a, 2.6, 0.7); f.light(a, 3.4, 0.9, 0.35);
+    if (!calm) this.hitStop = 0.08;
+    const ball = new THREE.Mesh(G.ball, new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 1.5, 0.35) })), hot = new THREE.Color(3.4, 1.5, 0.35), cold = new THREE.Color(0.05, 0.035, 0.025);
+    ball.scale.setScalar(1.6); this.misc.add(ball);
+    const t0 = performance.now(), D1 = 820, D2 = 300;
+    let skipped = false;
+    setTimeout(() => this.sound('whistle'), 60);
+    return new Promise((res) => {
+      const step = () => {
+        const ms = performance.now() - t0, u = Math.min(1, ms / D1), v = Math.max(0, Math.min(1, (ms - D1) / D2));
+        if (v <= 0) { ball.position.lerpVectors(a, mid, u); ball.position.y += Math.sin(u * Math.PI) * 2.7; }
+        else {
+          if (!skipped) { skipped = true; this.fx.splashSmall(mid); this.seas[from.side].bump(Math.floor(mid.x - origin[from.side].x), Math.floor(mid.z - origin[from.side].z), 0.5); this.sound('splash'); }
+          ball.position.lerpVectors(mid, b, v); ball.position.y += Math.sin(v * Math.PI) * 0.55;
+        }
+        (ball.material as THREE.MeshBasicMaterial).color.lerpColors(hot, cold, Math.min(1, ms / (D1 + D2)));
+        if (u < 0.75) this.fx.spark(ball.position); else this.fx.trail(ball.position);
+        if (v < 1) { requestAnimationFrame(step); return; }
+        this.misc.remove(ball); (ball.material as THREE.Material).dispose();
+        this.impact(to, 'miss');
+        f.ball(b.clone().setY(0.3), 0.55, 0.8, { rise: 2, fall: 4, water: true }); f.ring(b, 1.8, 0.9);
         res();
       };
       step();
@@ -1786,8 +1860,21 @@ export class SeaScene {
     this.seas[target.side].bump(target.x, target.y, 1);
     if (outcome === 'miss' || outcome === 'wreck') { this.fx.water(at); this.sound('plunge'); }
     else if (outcome === 'clang') { this.fx.clang(at.setY(0.5)); this.shake(0.12); this.sound('clang'); }
-    else if (outcome === 'flood') { this.fx.explosion(at.clone().setY(0.45)); this.fx.water(at); this.shake(0.28); this.sound('hit'); this.sound('plunge'); }
-    else { this.fx.explosion(at.setY(0.45)); this.shake(outcome === 'sunk' ? 0.5 : 0.28); this.sound('hit'); }
+    else if (outcome === 'flood') {
+      // Below the waterline: less fire than timber, and the sea thrown up her side.
+      this.burst(at.clone().setY(0.4), 0.42); this.fx.splinters(at.clone().setY(0.35), 34, 0.9); this.fx.water(at);
+      for (let i = 0; i < 3; i++) this.finale.ball(at.clone().add(new THREE.Vector3((i - 1) * 0.28, 0.1, 0.15)), 0.45, 0.8, { wait: 0.06 + i * 0.04, rise: 2, fall: 4.5, water: true });
+      this.finale.ring(at, 2.4, 0.9); this.shake(0.3); this.sound('hit'); this.sound('plunge');
+    }
+    else { this.burst(at.setY(0.45), 0.62); this.shake(outcome === 'sunk' ? 0.5 : 0.28); this.sound('hit'); }
+  }
+
+  /** A ball striking home: the same drawn fire as the great blasts, in small. */
+  private burst(p: THREE.Vector3, k: number) {
+    const f = this.finale;
+    this.fx.explosion(p);
+    f.ball(p, k, 0.7, { rise: 0.7 }); f.ball(p.clone().add(new THREE.Vector3(0.18, 0.2, 0)), k * 0.7, 0.95, { wait: 0.05, rise: 1.2, soot: 0.35 });
+    f.light(p, 3.6 * k + 0.8, 0.8, 0.3);
   }
 
   /** The powder magazine of a lost ship goes up: the great explosion, scaled to her length. */

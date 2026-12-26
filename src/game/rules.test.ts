@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { botAct, driveBot } from './bot';
 import { Client, Msg, maelstromIn, mayBuy } from './engine';
 import { verify } from './verify';
-import { FLEET, FLEETS, N, Ship, attackCells, becalmed, countScan, driftFleet, fits, flooded, randomFleet, repairShip, maelstromPush, resolveAttack, safe, sailMax, sailReach, sailShip, shipCells, turnCost, turnShip } from './rules';
+import { FLEET, FLEETS, N, Ship, attackCells, becalmed, countScan, driftFleet, fits, flooded, randomFleet, repairShip, maelstromPush, resolveAttack, ricochet, skipInReach, safe, sailMax, sailReach, sailShip, shipCells, turnCost, turnShip } from './rules';
 import { Bus } from '../net/session';
 
 function seeded(seed: number) {
@@ -81,6 +81,37 @@ describe('resolution', () => {
     expect(resolveAttack(ships, [[0, 0]], false).results[0].r).toBe('clang');
     expect(ships[0].hits[0]).toBe(false);
     expect(resolveAttack(ships, [[0, 0]], false).results[0].r).toBe('hit');
+  });
+  it('a ball turned aside falls on open water, never on a ship or a square already known', () => {
+    const ships = [mk(0, 'ironclad', 3, 7, 7, 'h'), mk(1, 'line', 5, 6, 9, 'h')], rnd = seeded(5), seen = new Set<string>();
+    for (let i = 0; i < 400; i++) {
+      const [x, y] = ricochet(ships, 8, 7, (a) => a < 7, rnd)!;
+      expect(skipInReach(8, 7, x, y)).toBe(true);
+      expect(x).toBeGreaterThanOrEqual(7);
+      expect(ships.some((s) => shipCells(s).some(([a, b]) => a === x && b === y))).toBe(false);
+      seen.add(`${x},${y}`);
+    }
+    expect(seen.size).toBeGreaterThan(15);
+    expect(ricochet(ships, 8, 7, () => true, rnd)).toBeUndefined();
+  });
+  it('the glancing ball marks its square as water for both captains, and a false one is caught', async () => {
+    const { bus, a, b } = await duel();
+    a.attack('shot', 6, 9); // the first ball on b's ironclad
+    const m = bus.log.find((q) => q.t === 'result')!;
+    if (m.t !== 'result') throw new Error('no answer');
+    const r = m.results[0], [x, y] = r.skip!;
+    expect(r.r).toBe('clang');
+    for (const side of [a.foeSide, b.side]) {
+      expect(side.shots.find((s) => s.x === x && s.y === y)?.result).toBe('miss');
+      expect(side.shots.find((s) => s.x === 6 && s.y === 9)?.result).toBe('clang');
+    }
+    a.attack('shot', 6, 9); // her plate is gone: this one goes in, and nothing flies off
+    expect(bus.log.filter((q) => q.t === 'result').pop()).toMatchObject({ results: [{ r: 'hit' }] });
+    a.resign();
+    expect(await verify(bus.log, 1, 'classic', 7)).toBeNull();
+    const change = (skip?: [number, number]) => bus.log.map((q) => { if (q !== m) return q; const { skip: _, ...rest } = r; return { ...m, results: [skip ? { ...rest, skip } : rest] } as Msg; });
+    expect(await verify(change([8, 7]), 1, 'classic', 7)).toMatch(/glancing/); // her own frigate lies there
+    expect(await verify(change(), 1, 'classic', 7)).toBeNull(); // an older client does not say
   });
   it('chain shot pins a ship; the schooner sails two', () => {
     const ships = [mk(0, 'schooner', 3, 3, 3, 'h')];

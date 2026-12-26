@@ -1189,3 +1189,10 @@ html.cvd .logPanel li.good span { color: #1f6fa0; }
   #hud #menuBtn, #hud #howBtn, #hud #logBtn, #hud #quitBtn { font-size: 8px; letter-spacing: 0; }
   #hud .status .turnRow #turnTitle { font-size: 12px; letter-spacing: .06em; }
 }
+/* A word over a square: what a glancing ball has told. */
+.chartTag { position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -210%); padding: 4px 9px; border-radius: 3px; font: 700 11px var(--label); letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; color: #fff3d2; background: rgba(13, 11, 8, .82); border: 1px solid currentColor; animation: chartTag 2.4s both; }
+.chartTag::after { content: ''; position: absolute; left: 50%; top: 100%; width: 1px; height: 14px; background: currentColor; }
+.chartTag.iron { color: #f0c65a; }
+/* The water's word hangs below its square, so the two never lie on each other. */
+.chartTag.sea { color: #a9dbe0; transform: translate(-50%, 110%); } .chartTag.sea::after { top: auto; bottom: 100%; }
+@keyframes chartTag { 0% { opacity: 0; } 8%, 80% { opacity: 1; } 100% { opacity: 0; } }

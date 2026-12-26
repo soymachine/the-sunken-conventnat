@@ -762,6 +762,15 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     setTimeout(() => this.nextHerald(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 2150);
   }
 
+  /** A word over a square of the chart, for a moment. */
+  tag(at: { x: number; y: number }, text: string, cls: string) {
+    const t = document.createElement('span');
+    t.className = `chartTag ${cls}`; t.textContent = text;
+    t.style.left = at.x + 'px'; t.style.top = at.y + 'px';
+    this.root.append(t);
+    setTimeout(() => t.remove(), 2400);
+  }
+
   /** A bottle has washed up: unroll its letter. */
   letter(text: string, from: string) {
     this.q('#letterText').textContent = `“${text}”`;

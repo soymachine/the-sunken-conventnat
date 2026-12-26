@@ -5,7 +5,7 @@ import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, kra
 import { PHRASES, SEA_WATER, cleanName, isPhrase } from './game/phrases';
 import { recordMatch } from './net/account';
 import { ITEMS, Item } from './game/powerups';
-import { Dir, Ship, Way, ZONE, ahead, attackCells, bowCell, cellName, clampZone, fits, flooded, headingOf, inBoard, legalPlacement, pivotCell, randomFleet, shipAt, shipCells, turned, MAELSTROM_ROUND, N, becalmed } from './game/rules';
+import { CellResult, Dir, Ship, Way, ZONE, ahead, attackCells, bowCell, cellName, clampZone, fits, flooded, headingOf, inBoard, legalPlacement, pivotCell, randomFleet, shipAt, shipCells, turned, MAELSTROM_ROUND, N, becalmed } from './game/rules';
 import { verify } from './game/verify';
 import { QuickMatch, createRoom, firebaseConfigured, joinRoom, quickMatch } from './net/firebase';
 import { LocalSession, Session } from './net/session';
@@ -248,7 +248,7 @@ async function start(s: Session, name: string) {
     save();
     if (!ok) return;
     if (replay) { quiet = true; refresh(); quiet = false; return; }
-    if (m.t === 'result') for (const r of m.results) flying.add(`${m.by === c.me ? 'own' : 'enemy'}:${r.x},${r.y}`);
+    if (m.t === 'result') for (const r of m.results) for (const [x, y] of r.skip ? [[r.x, r.y], r.skip] : [[r.x, r.y]]) flying.add(`${m.by === c.me ? 'own' : 'enemy'}:${x},${y}`);
     // A shot fired at me is settled by my own copy of the game the moment it arrives (my ship may already be
     // marked sunk); its squares wait, unchanged on the chart, until the ball has landed.
     if (m.t === 'attack' && m.by !== c.me) for (const [x, y] of m.cells) flying.add(`own:${x},${y}`);
@@ -342,6 +342,13 @@ function leave() {
 }
 
 /* ---------- message → animation + log ---------- */
+/** A ball turned aside tells two things: what turned it, and where there is open water. Both are named on the chart. */
+function glanced(side: 'own' | 'enemy', r: CellResult) {
+  if (!r.skip) return;
+  const plate = c.role === 'classic' ? 'Ironclad' : 'Turned aside';
+  hud.tag(scene.screen({ side, x: r.x, y: r.y }), plate, 'iron');
+  hud.tag(scene.screen({ side, x: r.skip[0], y: r.skip[1] }), 'Open water', 'sea');
+}
 async function drain() {
   busy = true;
   while (queue.length) {
@@ -358,9 +365,9 @@ async function drain() {
       refreshHud();
       const side = mine ? 'own' : 'enemy';
       if (m.kraken) await Promise.all(m.results.map((r, i) => wait(i * 420).then(() => scene.lash({ side, x: r.x, y: r.y }, r.r, (m.results.length - 1 - i) * 420))));
-      else await Promise.all(m.results.map((r, i) => wait(i * 130).then(() => scene.shot({ side, x: r.x, y: r.y }, r.r))));
+      else await Promise.all(m.results.map((r, i) => wait(i * 130).then(() => scene.shot({ side, x: r.x, y: r.y }, r.r, r.skip)).then(() => glanced(side, r))));
     }
-    if (m.t === 'result') { for (const r of m.results) flying.delete(`${mine ? 'own' : 'enemy'}:${r.x},${r.y}`); if (mine) for (const k of [...flying]) if (k.startsWith('own:')) flying.delete(k); }
+    if (m.t === 'result') { for (const r of m.results) for (const [x, y] of r.skip ? [[r.x, r.y], r.skip] : [[r.x, r.y]]) flying.delete(`${mine ? 'own' : 'enemy'}:${x},${y}`); if (mine) for (const k of [...flying]) if (k.startsWith('own:')) flying.delete(k); }
     if (m.t === 'drowned') for (const r of m.results) scene.drown({ side: mine ? 'own' : 'enemy', x: r.x, y: r.y }, r.r);
     if (m.t === 'powerResult') sfx.play('glass');
     if (m.t === 'scanResult') await scene.sweep({ side: mine ? 'own' : 'enemy', x: m.x, y: m.y });
@@ -413,12 +420,12 @@ function describe(m: Msg, mine: boolean) {
     case 'result':
       if (m.kraken) hud.log(mine ? 'The Kraken strikes your waters.' : 'The Kraken strikes.', 'head');
       for (const r of m.results) {
-        const at = cellName(r.x, r.y);
+        const at = cellName(r.x, r.y), off = r.skip ? ` The ball falls at ${cellName(r.skip[0], r.skip[1])} — only water.` : '';
         if (!mine) { // my shot, answered by the enemy
           if (r.r === 'miss') hud.log(`Your shot at ${at} — only water.`);
           else if (r.r === 'wreck') hud.log(`Your shot at ${at} — wreckage, no new damage.`);
           else if (r.r === 'flood') hud.log(`Your shot at ${at} holes her below the waterline — she is taking water!`, 'good');
-          else if (r.r === 'clang') hud.log(c.role === 'corsair' ? `Your shot at ${at} is turned aside — iron plate, or an escort.` : `Your shot at ${at} rings off iron plate — an Ironclad!`, 'good');
+          else if (r.r === 'clang') hud.log((c.role === 'corsair' ? `Your shot at ${at} is turned aside — iron plate, or an escort.` : `Your shot at ${at} rings off iron plate — an Ironclad!`) + off, 'good');
           else if (r.cargo && r.r !== 'sunk') hud.log(`Your shot at ${at} strikes the merchantman — a crate is yours!`, 'good');
           else if (r.r === 'hit') hud.log(`Your shot at ${at} — a hit!`, 'good');
           else hud.log(`Your shot at ${at} — the enemy ${r.ship!.cls} goes down!`, 'good');
@@ -426,7 +433,7 @@ function describe(m: Msg, mine: boolean) {
           if (r.r === 'miss') hud.log(`Enemy shot at ${at} — only water.`);
           else if (r.r === 'wreck') hud.log(`Enemy shot at ${at} — wreckage.`);
           else if (r.r === 'flood') hud.log(`Enemy shot at ${at} holes a ship below the waterline — she is taking water and slows.`, 'bad');
-          else if (r.r === 'clang') hud.log(`Enemy shot at ${at} glances off your Ironclad.`, 'bad');
+          else if (r.r === 'clang') hud.log(`Enemy shot at ${at} glances off your Ironclad.${off}`, 'bad');
           else if (r.cargo && r.r !== 'sunk') hud.log(`Enemy shot at ${at} — the merchantman is hit and a crate is lost.`, 'bad');
           else if (r.r === 'hit') hud.log(`Enemy shot at ${at} — a hit on your fleet.`, 'bad');
           else hud.log(`Enemy shot at ${at} — your ${r.ship!.cls} is lost.`, 'bad');

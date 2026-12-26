@@ -5,7 +5,7 @@ import { Order, pickOrder } from './orders';
 import { ITEMS, Item, MAX_ITEMS, START_DOUBLOONS } from './powerups';
 import {
   headingOf, useBoard, AP_PER_TURN, CellResult, Dir, KRAKEN_SEALS, Kind, MAELSTROM_MAX_RING, MAELSTROM_ROUND, N, Revealed, Rnd, Role, Ship, XY, attackCells, countScan, inBoard, inKraken, inZone, legalPlacement, peekFits, safe, peekShips, randomFleet, zoneFits,
-  repairShip, maelstromPush, resolveAttack, driftFleet, sailReach, sailShip, shipAt, shipCells, turnShip, canTurnShip, turnCost, Way, soundCount, ZONE,
+  repairShip, maelstromPush, resolveAttack, ricochet, skipInReach, driftFleet, sailReach, sailShip, shipAt, shipCells, turnShip, canTurnShip, turnCost, Way, soundCount, ZONE,
 } from './rules';
 
 /** Blitz is the classic battle on a smaller chart with a smaller fleet and a short clock. */
@@ -267,6 +267,12 @@ function applyResults(p: Pub, who: 0 | 1, results: CellResult[], award: boolean)
   for (const r of results) {
     mine.shots = mine.shots.filter((s) => s.x !== r.x || s.y !== r.y);
     mine.shots.push({ x: r.x, y: r.y, result: r.r === 'miss' ? 'miss' : r.r === 'clang' ? 'clang' : 'hit', round: p.round, ...(r.r === 'flood' ? { flood: true } : {}) });
+    // A ball turned aside falls in open water further on, and shows it for what it is.
+    if (r.r === 'clang' && r.skip && skipInReach(r.x, r.y, r.skip[0], r.skip[1])) {
+      const [a, b] = r.skip;
+      mine.shots = mine.shots.filter((s) => s.x !== a || s.y !== b);
+      mine.shots.push({ x: a, y: b, result: 'miss', round: p.round });
+    }
     if (award && (r.r === 'hit' || r.r === 'sunk')) attacker.doubloons += attacker.cmd === 'gunmaster' ? 10 : 5;
     if (r.cargo && p.cargo > 0) { p.cargo--; if (award) attacker.doubloons += 30; }
     if (r.r === 'sunk' && r.ship) {
@@ -640,11 +646,13 @@ export class Client {
       const second = hit && m.cells[1] ? resolveAttack(this.ships, m.cells.slice(1, 2), false) : null;
       const results = [...first.results, ...(second?.results ?? [])], lost = this.ships.every((s) => s.sunk);
       if (results.some((c) => c.r === 'hit' || c.r === 'sunk')) { this.hurt = true; if (this.order?.id === 'unscathed') this.order.n = 0; }
+      this.glance(results, m.cells);
       this.send({ t: 'result', results, chained: false, lost });
     } else if (m.t === 'attack' && theirs) {
       const { shielded, ...r } = resolveAttack(this.ships, m.cells, m.src === 'chain', this.escort);
       if (shielded) this.escort = false;
       if (r.results.some((c) => c.r === 'hit' || c.r === 'sunk')) { this.hurt = true; if (this.order?.id === 'unscathed') this.order.n = 0; }
+      this.glance(r.results, m.cells);
       this.send({ t: 'result', ...r });
     }
     if (m.t === 'peek' && theirs) {
@@ -726,6 +734,17 @@ export class Client {
     if (src === 'fireship' && !this.has('fireship')) return false;
     this.send({ t: 'attack', src, cells: attackCells(src, x, y, dir).filter(([a, b]) => !inStorm(this.pub, b) && afloat(this.pub, a, b)) });
     return true;
+  }
+
+  /** Balls turned aside by plate (or by an escort: the two must look alike) fall in open water the enemy did not know of. */
+  private glance(results: CellResult[], cells: XY[]) {
+    const p = this.pub, taken = cells.map(([a, b]) => `${a},${b}`);
+    for (const r of results) {
+      if (r.r !== 'clang') continue;
+      const known = (a: number, b: number) => taken.includes(`${a},${b}`) || inStorm(p, b) || !afloat(p, a, b) || this.side.shots.some((s) => s.x === a && s.y === b && p.round - s.round <= 4);
+      const at = ricochet(this.ships, r.x, r.y, known, this.rnd);
+      if (at) { r.skip = at; taken.push(`${at[0]},${at[1]}`); }
+    }
   }
 
   /** Strike the colours: the battle is lost and over at once (placement or battle). */

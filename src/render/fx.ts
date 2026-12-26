@@ -214,18 +214,19 @@ export class Fx {
     if (Math.random() < dt * 5) this.smoke(p.clone().setY(p.y + 0.3), 1, 0.05, 0.9, 0.5, 1.8);
     if (Math.random() < dt * 2) this.glow.emit(p, v3(R(-0.4, 0.4), R(1, 2), R(-0.4, 0.4)), R(0.5, 1), 0.06, SPARK, 1, { g: -1 });
   }
-  /** One frame of water pouring out of a holed section: from `p` on her side, along `out` (a unit vector away from the hull). */
-  leak(p: V, out: V, dt: number) {
-    for (let n = dt * 80 + Math.random(); n >= 1; n--) {
-      const sp = R(0.7, 1.05);
-      this.soft.emit(p.clone().add(v3(R(-0.05, 0.05), R(-0.03, 0.03), R(-0.05, 0.05))), v3(out.x * sp + R(-0.08, 0.08), R(1.2, 1.7), out.z * sp + R(-0.08, 0.08)), R(0.5, 0.7), R(0.12, 0.2), Math.random() < 0.5 ? BRINE : FOAM, 0.9, { g: -4.5 });
-    }
-    // Where the stream falls, the sea froths.
-    if (Math.random() < dt * 14) this.soft.emit(v3(p.x + out.x * 0.5 + R(-0.12, 0.12), 0.12, p.z + out.z * 0.5 + R(-0.12, 0.12)), v3(out.x * 0.15, R(0.1, 0.3), out.z * 0.15), R(0.5, 0.9), R(0.12, 0.2), FOAM, 0.6, { drag: 1, grow: 1 });
+  /** Iron turning a ball: a fan of sparks thrown the way it goes. */
+  glance(p: V, way: V) {
+    for (let i = 0; i < 46; i++) { const sp = R(2, 7); this.glow.emit(p, v3(way.x * sp + R(-1.2, 1.2), R(0.6, 4), way.z * sp + R(-1.2, 1.2)), R(0.25, 0.7), R(0.07, 0.16), SPARK, 1, { g: -10, drag: 0.6 }); }
+    for (let i = 0; i < 6; i++) this.glow.emit(p, v3(0, 0.2, 0), R(0.08, 0.16), R(0.7, 1.1), SPARK, 1);
   }
-  /** One frame of water welling up over a square where an unseen ship was holed. */
+  /** One frame of the spray where water from a holed hull falls on the sea at `p`; `k` is stronger just after the blow. */
+  leak(p: V, out: V, dt: number, k: number) {
+    for (let n = dt * 26 * k + Math.random(); n >= 1; n--) this.soft.emit(p.clone().add(v3(R(-0.09, 0.09), 0, R(-0.09, 0.09))), v3(out.x * R(0.1, 0.7) + R(-0.35, 0.35), R(0.5, 1.3), out.z * R(0.1, 0.7) + R(-0.35, 0.35)), R(0.25, 0.42), R(0.05, 0.11), FOAM, 0.85, { g: -6 });
+  }
+  /** One frame of the sea boiling over a square where an unseen ship was holed: air and splinters coming up. */
   well(p: V, dt: number) {
-    if (Math.random() < dt * 40) this.soft.emit(p.clone().add(v3(R(-0.06, 0.06), 0, R(-0.06, 0.06))), v3(R(-0.45, 0.45), R(1.4, 2.2), R(-0.45, 0.45)), R(0.5, 0.75), R(0.13, 0.22), Math.random() < 0.5 ? BRINE : FOAM, 0.9, { g: -6 });
+    if (Math.random() < dt * 22) this.soft.emit(p.clone().add(v3(R(-0.28, 0.28), 0, R(-0.28, 0.28))), v3(R(-0.2, 0.2), R(0.4, 1), R(-0.2, 0.2)), R(0.3, 0.5), R(0.07, 0.15), Math.random() < 0.3 ? BRINE : FOAM, 0.85, { g: -3.5 });
+    if (Math.random() < dt * 1.5) this.soft.emit(p, v3(R(-0.5, 0.5), R(0.9, 1.5), R(-0.5, 0.5)), R(0.5, 0.8), R(0.06, 0.1), [0.12, 0.08, 0.04], 1, { g: -4 });
   }
   /** One frame of a steam funnel. */
   funnel(p: V, dt: number) { if (Math.random() < dt * 7) this.smoke(p, 1, 0.03, 0.7, 0.36, 2.4, SMOKE, 0.45); }
