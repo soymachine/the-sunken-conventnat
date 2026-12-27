@@ -104,8 +104,8 @@ const handlers: HudHandlers = {
   letterRead: () => scene.clearBottles(),
   buy: (item) => { if (c.buy(item) && !mobile) setMode(item === 'winds' ? mode : item); },
   endTurn: () => void endMyTurn(),
-  shuffle: () => { if (canPlace()) { c.ships = randomFleet(Math.random, c.role); selected = lifted = null; refresh(); } },
-  rotate: rotateLifted,
+  shuffle: () => { if (canPlace()) { c.ships = randomFleet(Math.random, c.role); selected = lifted = handled = null; refresh(); } },
+  rotate: () => (mobile ? turnShip() : rotateLifted()),
   turnAim: () => turnAim(),
   ready: () => { if (mobile && lifted) setDown(); if (!canPlace() || lifted) return; if (!legalPlacement(c.ships)) hud.log('The merchantman must start in the Colony: columns A to C.', 'bad'); else void c.ready(); },
   leave,
@@ -127,9 +127,11 @@ const handlers: HudHandlers = {
 };
 /** The phone's table, with its controller; null on the desk. Its code is only fetched where it is used. */
 let touch: TouchPlay | null = null;
+let phoneSteps: ConstructorParameters<typeof Tutorial>[2];
 const hud: Table = mobile ? await layMobile() : new Hud(handlers);
 async function layMobile(): Promise<Table> {
-  const [{ MobileHud }, { TouchPlay }] = await Promise.all([import('./ui/mobile/hud'), import('./ui/mobile/play')]);
+  const [{ MobileHud }, { TouchPlay }, guided] = await Promise.all([import('./ui/mobile/hud'), import('./ui/mobile/play'), import('./ui/mobile/tutorial')]);
+  phoneSteps = guided.phoneSteps;
   const h = new MobileHud(handlers);
   touch = new TouchPlay({
     client: () => (session ? c : null), mode: () => mode, selected: () => selected, busy: () => busy,
@@ -201,7 +203,7 @@ const tutorial = new Tutorial((side) => {
   const pts = [[0, 0], [N - 1, 0], [0, N - 1], [N - 1, N - 1]].map(([x, y]) => scene.screen({ side, x, y }));
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x = Math.min(...xs) - 20, y = Math.min(...ys) - 20;
   return { x, y, w: Math.max(...xs) + 20 - x, h: Math.max(...ys) + 20 - y };
-}, () => hud.heralding || !!document.querySelector('#hud.m-panel, #hud.m-helm, #hud[data-sheet]') || !!document.querySelector('.cmdModal') || !session);
+}, () => hud.heralding || !!document.querySelector('#hud.m-panel, #hud.m-helm, #hud[data-sheet]') || !!document.querySelector('.cmdModal') || !session, phoneSteps);
 // The note also follows what changes between redraws (the turn ribbon passing, a card rising).
 setInterval(() => { if (session && tutorial.active) tutorial.update(c); }, 400);
 const lobby = new Lobby({
@@ -267,7 +269,7 @@ async function start(s: Session, name: string) {
   let snap: Snapshot | null = null;
   try { snap = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch { /* ignore */ }
   if (snap) c.restore(snap);
-  mode = 'fire'; selected = lifted = null; busy = false; queue.length = 0; foeOnline = true; flying.clear();
+  mode = 'fire'; selected = lifted = handled = null; busy = false; queue.length = 0; foeOnline = true; flying.clear();
   scene.reset(); touch?.reset();
   seen.storm = seen.tide = seen.ring = 0; seen.seals = -1;
   hud.clearLog();
@@ -826,6 +828,22 @@ function rotateLifted() {
   if (hover) moveLifted(hover);
   refresh();
 }
+/** The phone's table: the ship last touched, which its turn button turns even after she is set down. */
+let handled: Ship | null = null;
+/** Turn her a quarter where she lies, or on the nearest water where she fits that way round. */
+function turnShip() {
+  if (!canPlace()) return;
+  const s = selected ?? handled;
+  if (!s || !c.ships.includes(s)) { hud.log(L('Touch a ship first, then turn her.', 'Toca antes el barco que quieras girar.')); return; }
+  const h = (headingOf(s) + 1) % 4, was = { x: s.x, y: s.y, dir: s.dir, rev: s.rev };
+  Object.assign(s, { dir: h % 2 === 0 ? 'h' : 'v', rev: h >= 2 });
+  const spots: { x: number; y: number }[] = [];
+  for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) spots.push({ x, y });
+  const far = (q: { x: number; y: number }) => Math.abs(q.x - was.x) + Math.abs(q.y - was.y);
+  spots.sort((a, b) => far(a) - far(b));
+  if (!spots.some((q) => { Object.assign(s, q); return fits(c.ships, s, s.id) && legalPlacement(c.ships); })) Object.assign(s, was);
+  refresh();
+}
 /** Set the lifted ship down where she is, if she may lie there. */
 function setDown() {
   const ok = !!lifted && !!selected && fits(c.ships, selected, selected.id) && legalPlacement(c.ships);
@@ -839,7 +857,7 @@ function placementClick(cell: Cell) {
     if (fits(c.ships, selected, selected.id) && legalPlacement(c.ships)) selected = lifted = null;
   } else {
     const at = shipAt(c.ships, cell.x, cell.y);
-    if (at) { selected = at.ship; lifted = { x: at.ship.x, y: at.ship.y, dir: at.ship.dir, rev: !!at.ship.rev }; grab = at.idx; }
+    if (at) { selected = handled = at.ship; lifted = { x: at.ship.x, y: at.ship.y, dir: at.ship.dir, rev: !!at.ship.rev }; grab = at.idx; }
   }
   refresh();
 }

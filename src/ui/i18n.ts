@@ -17,6 +17,7 @@ const TOUCH: [RegExp, string][] = [
   [/press R to turn which way/g, 'the turn button changes the way'], [/Press R to turn which way/g, 'The turn button changes the way'],
   [/Press R to swing the line/g, 'The turn button swings the line'], [/press R to turn it/g, 'turn it with the button'],
   [/ ?\((or )?press (\w|Space)\)/g, ''], [/ ?Press L to open or close\./g, ''], [/Hover over one/g, 'Touch one'],
+  [/turn the capstan/g, 'touch the wheel'], [/gira el cabrestante/g, 'toca el timón'],
   [/\bClick\b/g, 'Touch'], [/\bclick\b/g, 'touch'],
   [/ ?\(o pulsa Q para babor, E para estribor\)/g, ''], [/ ?\(Q babor, E estribor\), o C para virar en redondo/g, ', o vira en redondo'],
   [/pulsa R para su columna/g, 'el botón de girar pasa a su columna'], [/Pulsa R para sondear su columna/g, 'El botón de girar pasa a su columna'],
@@ -28,7 +29,7 @@ const TOUCH: [RegExp, string][] = [
 let touch = false;
 /** Reword the texts for a table without mouse or keyboard (call it before startI18n). */
 export function touchWords() { touch = true; }
-export const forTouch = (s: string) => (/click|clic|[Pp]ress|[Pp]ulsa|Hover|ratón/i.test(s) ? TOUCH.reduce((t, [re, to]) => t.replace(re, to), s) : s);
+export const forTouch = (s: string) => (/click|clic|capstan|cabrestante|[Pp]ress|[Pp]ulsa|Hover|ratón/i.test(s) ? TOUCH.reduce((t, [re, to]) => t.replace(re, to), s) : s);
 /** A text as it is shown: with the sizes of the battle under way, and in the words of the table. */
 const shown = (s: string) => (touch ? forTouch(sized(s)) : sized(s));
 

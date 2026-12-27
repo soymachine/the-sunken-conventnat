@@ -3,9 +3,10 @@
 // fleet and the sky, one chart, and under it the hand, which gives way to the shot being aimed or the ship at the helm.
 import './mobile.css';
 import { ITEMS, ITEM_HELP, Item } from '../../game/powerups';
-import { Client } from '../../game/engine';
+import { CMDS, Client, Cmd } from '../../game/engine';
+import { CMD_INFO } from '../commanders';
 import type { Insets } from '../../render/scene';
-import { HelmState, Hud, HudHandlers, Mode } from '../hud';
+import { HelmState, Hud, HudHandlers, Mode, cardWords, dossier, markMentions } from '../hud';
 import { getLang } from '../i18n';
 import type { Table } from '../table';
 
@@ -67,12 +68,20 @@ export class MobileHud extends Hud implements Table {
     put('.mBottom', '.placing');
     put('#mPurse', '#gold');
     put('.mStrip', '#toast');
+    // Before the battle: a fresh formation at a touch.
+    q('#spinShip').insertAdjacentHTML('afterend', '<button type="button" class="plaque" id="mRandom"></button>');
+    q<HTMLElement>('#mRandom').onclick = () => { on.sound?.('click'); on.shuffle(); };
+    // After it: the report can be folded away to look at both charts, now that neither fleet is hidden.
+    q('.over .overBtns').insertAdjacentHTML('beforeend', '<button type="button" class="plaque dark" id="mCharts"></button>');
+    q('.mBottom').insertAdjacentHTML('beforeend', '<div class="mReport"><button type="button" class="plaque"></button></div>');
+    q<HTMLElement>('#mCharts').onclick = () => { r.classList.add('m-peek'); this.touch.look('enemy'); };
+    q<HTMLElement>('.mReport button').onclick = () => r.classList.remove('m-peek');
     // The menu takes the buttons of the beam, written in full.
     const menu = q<HTMLElement>('.mMenu');
     menu.append(q('#logBtn'), q('#noteBtn'), q('#howBtn'), q('#menuBtn'), q('#quitBtn'));
     q('#howBtn').textContent = 'How to play';
     q('.card.left').insertAdjacentElement('afterbegin', q('#objective'));
-    for (const s of ['.card.left', '.card.right', '#shopPop', '.mMenu', '.mInfo']) q(s).insertAdjacentHTML('afterbegin', '<button type="button" class="mClose" aria-label="Close">×</button>');
+    for (const s of ['.card.left', '.card.right', '#shopPop', '.mMenu', '.mInfo', '#menu', '#logPanel']) q(s).insertAdjacentHTML('afterbegin', '<button type="button" class="mClose" aria-label="Close">×</button>');
 
     // The sheets that rise from the bottom; the shade behind them puts them away.
     const toggle = (s: Sheet) => this.open(this.sheet === s ? null : s);
@@ -83,8 +92,9 @@ export class MobileHud extends Hud implements Table {
     q<HTMLElement>('#mWind').onclick = () => this.info('The wind', this.windHelp);
     q<HTMLElement>('#mMael').onclick = () => this.info('The maelstrom', this.maelHelp);
     q<HTMLElement>('.mShade').onclick = () => this.open(null);
-    r.addEventListener('click', (e) => { if ((e.target as Element).closest('.mClose')) this.open(null); });
-    menu.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) this.open(null); });
+    r.addEventListener('click', (e) => { if ((e.target as Element).closest('.mClose')) { this.open(null); this.toggleLog(false); q<HTMLElement>('#menu').hidden = true; q('#menuBtn').setAttribute('aria-expanded', 'false'); } });
+    // The menu makes way for whatever was chosen from it (heard on the way down: some of its buttons keep the click).
+    menu.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) this.open(null); }, true);
     q<HTMLElement>('#shop').onclick = (e) => {
       const b = (e.target as Element).closest<HTMLElement>('button');
       if (!b || b.classList.contains('off')) return;
@@ -189,11 +199,62 @@ export class MobileHud extends Hud implements Table {
     if (g) { g.clearRect(0, 0, m.width, m.height); draw(g, m.width); }
   }
 
+  /**
+   * Choosing a commander: one sheet a screen, passed by swiping or by the faces along the top. The one in view is
+   * the one taken; the cards a sheet names explain themselves at a touch.
+   */
+  override chooseCommander(current: Cmd | null): Promise<Cmd> {
+    let pick = current;
+    try { const v = localStorage.getItem('tsc:cmd') as Cmd; if (!pick && CMDS.includes(v)) pick = v; } catch { /* ignore */ }
+    let at = Math.max(0, CMDS.indexOf(pick ?? CMDS[0]));
+    const box = this.root.appendChild(document.createElement('div'));
+    box.className = 'cmdModal mCmd';
+    box.innerHTML = `<div class="card" role="dialog" aria-labelledby="cmdHead">
+      <h2 id="cmdHead">Choose your commander</h2>
+      <div class="cmds" role="radiogroup" aria-labelledby="cmdHead">${CMDS.map((k) => `<button type="button" class="cmd" data-cmd="${k}" role="radio" aria-label="${CMD_INFO[k].name}"><i class="face" style="background-image:url(/ui/cmd/${k}_face.webp)"></i></button>`).join('')}</div>
+      <div class="mPages">${CMDS.map((k) => `<div class="dossier" data-page="${k}">${dossier(k)}</div>`).join('')}</div>
+      <div class="mTip" hidden></div>
+      <div class="mTake"><button class="plaque" type="button" data-act="ok">Take command</button></div>
+    </div>`;
+    const pages = box.querySelector<HTMLElement>('.mPages')!, tip = box.querySelector<HTMLElement>('.mTip')!;
+    const paint = () => box.querySelectorAll<HTMLElement>('.cmd').forEach((b, i) => { b.classList.toggle('on', i === at); b.setAttribute('aria-checked', String(i === at)); });
+    paint();
+    pages.scrollLeft = at * pages.clientWidth;
+    requestAnimationFrame(() => pages.querySelectorAll('.sheet').forEach(markMentions));
+    // While a face's sheet glides in, the ones it passes are not chosen.
+    let going = false, still = 0;
+    pages.addEventListener('scroll', () => {
+      tip.hidden = true;
+      clearTimeout(still); still = window.setTimeout(() => { going = false; read(); }, 120);
+      if (!going) read();
+    });
+    const read = () => { const i = Math.max(0, Math.min(CMDS.length - 1, Math.round(pages.scrollLeft / Math.max(1, pages.clientWidth)))); if (i !== at) { at = i; paint(); } };
+    // The phone turned on its side: the same sheet stays in view.
+    const turned = () => { pages.scrollLeft = at * pages.clientWidth; };
+    addEventListener('resize', turned);
+    box.addEventListener('click', (e) => {
+      const t = e.target as Element, face = t.closest<HTMLElement>('.cmd'), card = t.closest<HTMLElement>('[data-card]');
+      tip.hidden = !card;
+      if (card) tip.innerHTML = cardWords(card.dataset.card!);
+      if (face) { this.on.sound?.('click'); at = CMDS.indexOf(face.dataset.cmd as Cmd); going = true; paint(); pages.children[at].scrollTop = 0; pages.scrollTo({ left: at * pages.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+    });
+    return new Promise((done) => {
+      box.querySelector<HTMLElement>('[data-act=ok]')!.onclick = () => {
+        try { localStorage.setItem('tsc:cmd', CMDS[at]); } catch { /* ignore */ }
+        removeEventListener('resize', turned); clearTimeout(still);
+        box.remove(); done(CMDS[at]);
+      };
+    });
+  }
+
   override update(c: Client, mode: Mode, note = '') {
     const belt = this.q<HTMLElement>('#belt'), at = belt.scrollLeft;
     super.update(c, mode, note);
     belt.scrollLeft = at;
-    if (c.pub.phase === 'over' && this.sheet) this.open(null);
+    if (c.pub.phase === 'over') { if (this.sheet) this.open(null); } else this.root.classList.remove('m-peek');
+    this.q('#mRandom').textContent = L('At random', 'Al azar');
+    this.q('#mCharts').textContent = L('See the charts', 'Ver los tableros');
+    this.q('.mReport button').textContent = L('Back to the report', 'Volver al parte');
     const p = c.pub, calm = this.windTo === null;
     if (p.phase === 'placement' && !c.side.ready) this.q('#placeHint').textContent = 'Drag a ship to where you want her, or touch her and then a square.';
     const wind = this.q<HTMLElement>('#mWind');
