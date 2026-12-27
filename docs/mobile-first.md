@@ -56,7 +56,7 @@ Medido con un iPhone 13 y un Android pequeño (360×640) emulados:
 
 | Fase | Trabajo | Al terminar |
 |---|---|---|
-| **0. Separar la mesa** | Definir lo que cualquier mesa debe ofrecer (hoy `main.ts` usa 29 funciones de `hud.ts`) y sacar de `main.ts` el apuntar y el confirmar. El escritorio queda igual | Se puede abrir otra mesa con `?ui=mobile` |
+| **0. Separar la mesa** | Definir lo que cualquier mesa debe ofrecer (hoy `main.ts` usa 28 funciones de `hud.ts`) y sacar de `main.ts` el apuntar y el confirmar. El escritorio queda igual | Se puede abrir otra mesa con `?ui=mobile` |
 | **1. La batalla** | Cámara de un tablero, pestañas, mira con zoom, confirmar, mano, timón, deshacer, turno rival | Una batalla completa contra la máquina en el móvil |
 | **2. Antes y después** | Comandante, colocación, tienda, resultados, bitácora y tutorial propio | Todas las modalidades completas |
 | **3. Inicio y online** | Inicio nuevo, invitar con el menú de compartir del móvil, volver a la batalla tras cambiar de app, turno que termina aunque el móvil esté bloqueado | Partidas entre móvil y ordenador |
