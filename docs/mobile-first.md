@@ -1,6 +1,6 @@
 # Versión móvil, pensada desde el móvil
 
-**Estado:** hechas las fases 0 a 4, sin publicar (ver [Estado](#estado)). Queda la 5.
+**Estado:** hechas las fases 0 a 4, publicadas en la 0.60.0 (ver [Estado](#estado)). Queda la 5.
 
 ![Hoy y propuesta](ui/mobile_first.jpg)
 
@@ -67,7 +67,7 @@ La fase 0 es la clave: sin ella habría dos copias de la lógica, y cada carta n
 
 ### Estado
 
-**Hechas las fases 0, 1, 2, 3 y 4 (sin publicar).** Un teléfono recibe ya la mesa móvil: pantalla táctil y lado corto de menos de 540 px. Se cambia en
+**Hechas las fases 0, 1, 2, 3 y 4 (publicadas en la 0.60.0).** Un teléfono recibe ya la mesa móvil: pantalla táctil y lado corto de menos de 540 px. Se cambia en
 Ajustes → Mesa, o con `?ui=mobile` y `?ui=desktop` mientras dure la pestaña.
 
 - `src/ui/table.ts`: lo que toda mesa debe ofrecer a `main.ts`, y qué mesa se abre.
