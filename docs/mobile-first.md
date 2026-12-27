@@ -67,7 +67,8 @@ La fase 0 es la clave: sin ella habría dos copias de la lógica, y cada carta n
 
 ### Estado
 
-**Hechas las fases 0, 1 y 2.** La mesa móvil se abre con `?ui=mobile` (`?ui=desktop` vuelve); mientras no esté la fase 3, el móvil sigue recibiendo la de siempre.
+**Hechas las fases 0, 1, 2 y 3 (sin publicar).** Un teléfono recibe ya la mesa móvil: pantalla táctil y lado corto de menos de 540 px. Se cambia en
+Ajustes → Mesa, o con `?ui=mobile` y `?ui=desktop` mientras dure la pestaña.
 
 - `src/ui/table.ts`: lo que toda mesa debe ofrecer a `main.ts`, y qué mesa se abre.
 - `src/ui/aiming.ts`: del toque a la orden. En el escritorio, al momento; en el móvil, apuntar y confirmar.
@@ -78,6 +79,30 @@ La fase 0 es la clave: sin ella habría dos copias de la lógica, y cada carta n
   (`public/ui/howto/phone_*`) son capturas de la mesa móvil: hay que rehacerlas si cambia.
 - `src/ui/i18n.ts` (`TOUCH`): cambia «haz clic» y «pulsa R» por las palabras del móvil, en los dos idiomas.
 
+#### Fase 3: inicio y online
+
+- **Inicio** (`src/ui/lobby.ts`, disposición 4): «Zarpar» siempre a la vista con la última elección; batalla y rival se
+  despliegan. La primera vez propone la Rápida. Si quedó una batalla a medias, «Seguir la batalla» va primero.
+- **Invitar:** abre el menú de compartir del móvil; copiar el código o el enlace sigue ahí. Si el móvil recarga la página mientras
+  se espera, se vuelve a la misma sala.
+- **Volver a la batalla:** en el móvil la identidad vive en el navegador, no en la pestaña. Contra la máquina, la batalla entera
+  se guarda en el móvil (`tsc:solo`, solo vale para la misma versión del juego). Al volver tras más de 15 s se rehace la conexión.
+  Si la misma batalla se abre en otra pestaña, la primera la suelta.
+- **El reloj** va con la hora del servidor: recargar no devuelve tiempo. Mientras se espera la respuesta del rival, se para.
+- **Cerrar el turno del ausente:** mensaje `timeout`. Lo manda el juego del rival cuando se acaba el tiempo, con 10 s de margen si
+  consta que el otro se ha ido y 25 s si aún parece conectado. Las reglas lo rechazan si por la hora del servidor es pronto, si
+  es de otra ronda o si hay una respuesta pendiente. Solo se usa si los dos juegos lo entienden (`PROTO`).
+- **Jugadas que llegan tarde:** cada acción lleva la ronda en que se hizo (`r`). Si el turno ya estaba cerrado no cuenta para
+  nadie, y el barco vuelve a su sitio. Por eso un mensaje propio solo vale cuando el servidor lo ha aceptado, en su orden; los
+  que aún no han salido se guardan y se mandan al volver.
+- `src/game/timeout.test.ts` juega batallas enteras con conexiones que van y vienen: los dos ven lo mismo y las dos bitácoras
+  cuadran.
+
+**Lo que no resuelve:** un disparo necesita la respuesta del defensor, porque solo su móvil sabe dónde están sus barcos. Si está
+bloqueado, el disparo espera; a los 120 s sin contacto se puede reclamar la victoria, como antes.
+
+**Falta medir:** si 30 s bastan en la Rápida, con personas y móviles de verdad.
+
 ### Qué se comparte
 
 | Se comparte | Es propio de cada mesa |
@@ -87,8 +112,7 @@ La fase 0 es la clave: sin ella habría dos copias de la lógica, y cada carta n
 | Textos de cartas y comandantes, traducciones | Textos de ayuda que hablan de ratón o de dedo |
 | Decidir si una jugada es legal y qué casillas toca | Cómo se elige y se confirma |
 
-El juego elige la mesa al abrirse, por el tipo de puntero y el lado corto de la pantalla, y descarga solo esa. Un ajuste
-permite cambiarla.
+El juego elige la mesa al abrirse, por el tipo de puntero y el lado corto de la pantalla. Un ajuste permite cambiarla.
 
 ## Cuándo está bien hecho
 

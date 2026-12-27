@@ -40,4 +40,10 @@ describe('the choice of table', () => {
     expect(tableKind('?ui=desktop', s)).toBe('desk');
     expect(tableKind('', s)).toBe('desk');
   });
+  it('a phone gets its own table, unless Settings or the address say otherwise', () => {
+    expect(tableKind('', null, null, true)).toBe('mobile');
+    expect(tableKind('', null, 'desk', true)).toBe('desk');
+    expect(tableKind('', null, 'mobile', false)).toBe('mobile');
+    expect(tableKind('?ui=desktop', null, null, true)).toBe('desk');
+  });
 });

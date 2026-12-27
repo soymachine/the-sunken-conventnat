@@ -40,7 +40,8 @@ export type Act = { k: 'sail'; id: number; delta: 1 | -1; steps: number } | { k:
   | { k: 'fog'; x: number; y: number };
 
 export type Body =
-  | { t: 'ready'; hash: string; name: string; cmd?: Cmd }
+  /** `p`: which messages this captain's game understands (PROTO); older ones do not say. */
+  | { t: 'ready'; hash: string; name: string; cmd?: Cmd; p?: number }
   | { t: 'bind'; delay: boolean }
   | { t: 'squall'; dir: number }
   | { t: 'gale'; wind: number }
@@ -73,12 +74,19 @@ export type Body =
   | { t: 'winds' }
   | { t: 'order'; text: string; reward: number }
   | { t: 'endTurn' }
+  /** The other captain let the glass of round `round` run out and their game did not end the turn (a locked phone): it ends now. */
+  | { t: 'timeout'; round: number }
   /** A captain strikes their colours and leaves: the other wins at once. */
   | { t: 'resign' }
   /** The other captain has been gone too long: this captain claims the battle. */
   | { t: 'forfeit' }
   | { t: 'reveal'; initial: Placement[]; salt: string; acts: Act[]; final: Ship[] };
-export type Msg = Body & { by: 0 | 1 };
+/** `r`: the round a turn's action was made in. `at`: when the server took the message in (online only; the same for both). */
+export type Msg = Body & { by: 0 | 1; r?: number; at?: number };
+/** 2: knows `timeout`. */
+export const PROTO = 2;
+/** The actions that belong to a turn, stamped with its round so that one arriving after its turn is not taken for the next. */
+const TURN_ACTS = new Set<Body['t']>(['attack', 'kraken', 'move', 'undo', 'power', 'scan', 'peek', 'pact', 'current', 'buy', 'fog', 'repair', 'winds', 'bind', 'squall', 'gale', 'sound', 'endTurn']);
 
 export interface Shot { x: number; y: number; result: 'miss' | 'hit' | 'clang'; round: number; sunk?: boolean; /** The blow holed her below the waterline. */ flood?: boolean }
 export interface SidePub {
@@ -105,6 +113,8 @@ export interface SidePub {
   galeAt?: number;
   soundAt?: number;
   /** Soundings answered about this captain's fleet: how many squares of a row or column hold a ship. */
+  /** The messages this captain's game understands. */
+  proto?: number;
   soundings?: { axis: 'row' | 'col'; i: number; count: number; round: number }[];
   /** Squalls this captain has sent against the enemy fleet (public: everyone saw the sky). */
   squalls?: { dir: number; round: number }[];
@@ -120,6 +130,9 @@ export interface Pub {
   winner: 0 | 1 | null;
   /** An attack or scan is waiting for the defender's answer. */
   pending: boolean;
+  /** Online: the server's time when the turn began (moved on by every wait for an answer), and when the open question was asked. */
+  turnAt?: number;
+  askedAt?: number;
   windsUsed: boolean;
   /** Where the wind blows this round (a heading: 0 east, 1 south, 2 west, 3 north), or -1 in a flat calm. */
   wind?: number;
@@ -288,8 +301,73 @@ function applyResults(p: Pub, who: 0 | 1, results: CellResult[], award: boolean)
 
 const take = (items: Item[], it: Item) => { const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); return i >= 0; };
 
+/** `who`'s turn is over: the other captain takes the helm, and the sea moves on. */
+function passTurn(p: Pub, who: 0 | 1, at?: number) {
+  const foe = (1 - who) as 0 | 1;
+  p.turnAt = at;
+  p.current = foe;
+  p.ap = AP_PER_TURN;
+  p.windsUsed = false;
+  if (p.bottle) p.bottle[foe] = false;
+  if (p.current === 0) {
+    p.round++;
+    // The wind veers each round; one round in five is a flat calm (-1), when no ship gains or loses by it.
+    const r = rand(p);
+    p.wind = r < 0.2 ? -1 : Math.min(3, Math.floor((r - 0.2) / 0.8 * 4));
+    for (const s of p.sides) { s.wakes = s.wakes.filter((w) => p.round - w.round <= 2); }
+    if (p.mode === 'convoy' && p.round > SEASON) { p.phase = 'over'; p.winner = (1 - p.admiral!) as 0 | 1; p.reason = 'season'; return; }
+    if (p.round % 3 === 1) { spawnTreasure(p, 0); spawnTreasure(p, 1); }
+    if (p.round % 4 === 2) { spawnTreasure(p, 0, 'seal'); spawnTreasure(p, 1, 'seal'); }
+    if (p.storm && p.round > p.storm.until) p.storm = undefined;
+    if (p.round % 5 === 0) tide(p);
+    // From round 20 the maelstrom swallows the outer ring of both charts every other round.
+    if (p.mode !== 'convoy' && p.ring < MAELSTROM_MAX_RING) {
+      const due = p.nextRing ?? (p.round >= MAELSTROM_ROUND && p.round % 2 === 0 ? p.round : Infinity);
+      if (p.round >= due) { p.ring++; p.nextRing = p.round + 2; }
+    }
+    // A storm front: three rows on the open sea, a single row once the maelstrom has shrunk the charts,
+    // and always over water that is still afloat.
+    if (p.round % 4 === 0) {
+      const rows = p.ring > 0 ? 1 : 3, span = N - 2 * p.ring - rows + 1;
+      p.storm = { row: p.ring + Math.floor(rand(p) * span), until: p.round + 1, rows };
+    }
+  }
+  // As its victim's turn ends the Kraken strikes a second time, then lets go.
+  if (p.kraken && p.kraken.side === who) {
+    if (p.kraken.left > 0) strike(p);
+    else if (p.kraken.linger && --p.kraken.linger > 0) { /* the Deepspeaker's Kraken holds on another turn */ }
+    else p.kraken = undefined;
+  }
+}
+
+/** Which captain's turn a message closes: its own author's, or the one who let the glass run out. */
+export const turnEnder = (m: Msg): 0 | 1 | null => (m.t === 'endTurn' ? m.by : m.t === 'timeout' ? ((1 - m.by) as 0 | 1) : null);
+
+/**
+ * A turn's action that arrived too late: the turn it was made in is over (the other captain closed it, or the battle
+ * ended), or a question is still open. It changes nothing, for either captain. Older clients do not stamp the turn.
+ */
+export const late = (p: Pub, m: Msg) => (m.t === 'timeout' ? !calledInTime(p, m)
+  : m.r !== undefined && (p.phase !== 'battle' || m.by !== p.current || p.pending || m.r !== p.round));
+
+/** Calling time on the other captain: only on the turn under way, with no question open, and never before the glass is out by the server's clock. */
+const calledInTime = (p: Pub, m: Msg & { t: 'timeout' }) => p.phase === 'battle' && m.by !== p.current && !p.pending && m.round === p.round && mayCallTime(p)
+  && (m.at === undefined || p.turnAt === undefined || m.at - p.turnAt >= TURN_SECONDS[p.mode] * 1000);
+
+/** Whether both captains' games know how to close a turn the other let run out (older ones do not). */
+export const mayCallTime = (p: Pub) => p.sides.every((s) => (s.proto ?? 1) >= 2);
+
 /** Apply one message to the public state. Returns false when the message is not legal right now. */
 export function reduce(p: Pub, m: Msg): boolean {
+  const was = p.pending, ok = step(p, m);
+  // The glass stands still while a question waits for its answer: a captain is not charged for the other's silence.
+  if (ok && m.at !== undefined) {
+    if (!was && p.pending) p.askedAt = m.at;
+    else if (was && !p.pending && p.turnAt !== undefined && p.askedAt !== undefined) p.turnAt += m.at - p.askedAt;
+  }
+  return ok;
+}
+function step(p: Pub, m: Msg): boolean {
   const mine = p.sides[m.by], foe = (1 - m.by) as 0 | 1;
   // Striking the colours ends the battle at once, whoever's turn it is, even while the fleets are being placed.
   if (m.t === 'resign') {
@@ -314,12 +392,14 @@ export function reduce(p: Pub, m: Msg): boolean {
   if (m.t === 'ready') {
     if (p.phase !== 'placement' || mine.ready) return false;
     mine.ready = true; mine.hash = m.hash; mine.name = m.name;
+    if (m.p) mine.proto = m.p;
     if (m.cmd && p.mode !== 'convoy' && CMDS.includes(m.cmd)) {
       mine.cmd = m.cmd; mine.cmdUses = 0;
       if (m.cmd === 'spymaster') mine.doubloons = 0; // the Spymaster spends on informers, not on stores
     }
     if (p.sides[0].ready && p.sides[1].ready) {
       p.phase = 'battle';
+      p.turnAt = m.at;
       for (const s of [0, 1, 0, 1] as const) spawnTreasure(p, s);
     }
     return true;
@@ -359,6 +439,14 @@ export function reduce(p: Pub, m: Msg): boolean {
     return true;
   }
 
+  // The other captain's glass ran out and their game did not end the turn.
+  if (m.t === 'timeout') {
+    if (late(p, m)) return false;
+    p.undo = undefined;
+    passTurn(p, p.current, m.at);
+    return true;
+  }
+
   // A message in a bottle: one between the start of your turn and the start of your next, at no cost. It changes nothing else.
   if (m.t === 'note') {
     const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX);
@@ -368,7 +456,7 @@ export function reduce(p: Pub, m: Msg): boolean {
     return true;
   }
 
-  if (m.by !== p.current || p.pending) return false;
+  if (m.by !== p.current || p.pending || late(p, m)) return false;
   // Only the very last move may be taken back: anything else the captain does closes it.
   const undo = p.undo;
   p.undo = undefined;
@@ -479,39 +567,7 @@ export function reduce(p: Pub, m: Msg): boolean {
       p.ap += 1;
       return true;
     case 'endTurn':
-      p.current = foe;
-      p.ap = AP_PER_TURN;
-      p.windsUsed = false;
-      if (p.bottle) p.bottle[foe] = false;
-      if (p.current === 0) {
-        p.round++;
-        // The wind veers each round; one round in five is a flat calm (-1), when no ship gains or loses by it.
-        const r = rand(p);
-        p.wind = r < 0.2 ? -1 : Math.min(3, Math.floor((r - 0.2) / 0.8 * 4));
-        for (const s of p.sides) { s.wakes = s.wakes.filter((w) => p.round - w.round <= 2); }
-        if (p.mode === 'convoy' && p.round > SEASON) { p.phase = 'over'; p.winner = (1 - p.admiral!) as 0 | 1; p.reason = 'season'; return true; }
-        if (p.round % 3 === 1) { spawnTreasure(p, 0); spawnTreasure(p, 1); }
-        if (p.round % 4 === 2) { spawnTreasure(p, 0, 'seal'); spawnTreasure(p, 1, 'seal'); }
-        if (p.storm && p.round > p.storm.until) p.storm = undefined;
-        if (p.round % 5 === 0) tide(p);
-        // From round 20 the maelstrom swallows the outer ring of both charts every other round.
-        if (p.mode !== 'convoy' && p.ring < MAELSTROM_MAX_RING) {
-          const due = p.nextRing ?? (p.round >= MAELSTROM_ROUND && p.round % 2 === 0 ? p.round : Infinity);
-          if (p.round >= due) { p.ring++; p.nextRing = p.round + 2; }
-        }
-        // A storm front: three rows on the open sea, a single row once the maelstrom has shrunk the charts,
-        // and always over water that is still afloat.
-        if (p.round % 4 === 0) {
-          const rows = p.ring > 0 ? 1 : 3, span = N - 2 * p.ring - rows + 1;
-          p.storm = { row: p.ring + Math.floor(rand(p) * span), until: p.round + 1, rows };
-        }
-      }
-      // As its victim's turn ends the Kraken strikes a second time, then lets go.
-      if (p.kraken && p.kraken.side === m.by) {
-        if (p.kraken.left > 0) strike(p);
-        else if (p.kraken.linger && --p.kraken.linger > 0) { /* the Deepspeaker's Kraken holds on another turn */ }
-        else p.kraken = undefined;
-      }
+      passTurn(p, m.by, m.at);
       return true;
   }
   return false;
@@ -523,8 +579,11 @@ export async function commitHash(initial: Placement[], salt: string): Promise<st
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+type FogBank = { x: number; y: number; until: number };
+/** What a captain alone knows, as it stood before an action still on its way. */
+interface Prior { ships: Ship[]; laden: number; escort: boolean; acts: number; fogs: number }
 /** Everything a client must keep to survive a page reload. */
-export interface Snapshot { ring?: number; cmd?: Cmd; ships: Ship[]; initial: Placement[]; salt: string; acts: Act[]; order: Order | null; streak: number; hurt: boolean; count: number; escort: boolean; laden: number }
+export interface Snapshot { fogs?: FogBank[]; fly?: number; prior?: Prior | null; ring?: number; cmd?: Cmd; ships: Ship[]; initial: Placement[]; salt: string; acts: Act[]; order: Order | null; streak: number; hurt: boolean; count: number; escort: boolean; laden: number }
 
 export class Client {
   pub: Pub;
@@ -572,17 +631,32 @@ export class Client {
   has(item: Item) { return this.side.items.includes(item); }
 
   snapshot(): Snapshot {
-    return JSON.parse(JSON.stringify({ ships: this.ships, initial: this.initial, salt: this.salt, acts: this.acts, order: this.order, streak: this.streak, hurt: this.hurt, count: this.log.length, escort: this.escort, laden: this.laden, ring: this.ringSeen, cmd: this.cmd }));
+    return JSON.parse(JSON.stringify({ ships: this.ships, initial: this.initial, salt: this.salt, acts: this.acts, order: this.order, streak: this.streak, hurt: this.hurt, count: this.log.length, escort: this.escort, laden: this.laden, ring: this.ringSeen, cmd: this.cmd, fogs: this.fogBanks, fly: this.inFlight, prior: this.prior }));
   }
   /** Restore private state; the next `count` messages only rebuild the public view. */
   restore(s: Snapshot) {
     this.ships = s.ships; this.initial = s.initial; this.salt = s.salt; this.acts = s.acts; this.order = s.order;
     this.streak = s.streak; this.hurt = s.hurt; this.skip = s.count; this.escort = !!s.escort; this.laden = s.laden || 0; this.ringSeen = s.ring || 0; if (s.cmd) this.cmd = s.cmd;
+    this.fogBanks = s.fogs ?? []; this.inFlight = s.fly ?? 0; this.prior = s.prior ?? null;
   }
 
   /** How many messages this captain has sent: a click that sent one did something. */
   sent = 0;
-  private send(b: Body) { this.inFlight++; this.sent++; if (b.t !== 'note') this.undoable = null; this.out({ ...b, by: this.me } as Msg); }
+  private send(b: Body) { this.inFlight++; this.sent++; if (b.t !== 'note') this.undoable = null; this.out({ ...b, by: this.me, ...(TURN_ACTS.has(b.t) ? { r: this.pub.round } : {}) } as Msg); }
+  /** My private side of an action, kept until the action is in the log: if my turn was closed first, it never happened. */
+  private prior: Prior | null = null;
+  private now(): Prior { return { ships: JSON.parse(JSON.stringify(this.ships)) as Ship[], laden: this.laden, escort: this.escort, acts: this.acts.length, fogs: this.fogBanks.length }; }
+  private rollback() {
+    const was = this.prior;
+    this.prior = this.undoable = null;
+    if (!was) return;
+    this.putBack(was.ships);
+    this.laden = was.laden; this.escort = was.escort; this.acts.length = was.acts; this.fogBanks.length = was.fogs;
+  }
+  /** Restore in place, so anything holding one of my ships still holds the same object. */
+  private putBack(ships: Ship[]) {
+    for (const s of this.ships) { const b = ships.find((q) => q.id === s.id); if (b) { if (!b.chained) delete s.chained; Object.assign(s, b); } }
+  }
   /** My fleet as it lay before my last move, while that move may still be taken back. */
   private undoable: { ships: Ship[]; laden: number } | null = null;
   /** Whether my last move can be taken back now. */
@@ -591,8 +665,8 @@ export class Client {
   undo(): boolean {
     if (!this.canUndo()) return false;
     const was = this.undoable!;
-    // Restore in place, so anything holding one of my ships still holds the same object.
-    for (const s of this.ships) { const b = was.ships.find((q) => q.id === s.id); if (b) Object.assign(s, b); }
+    this.prior = this.now();
+    this.putBack(was.ships);
     this.laden = was.laden;
     this.acts.push({ k: 'undo' });
     this.send({ t: 'undo' });
@@ -602,8 +676,15 @@ export class Client {
   receive(m: Msg) {
     const ok = reduce(this.pub, m);
     this.log.push(m);
-    if (m.by === this.me && this.inFlight > 0) this.inFlight--;
     const replay = this.skip > 0;
+    if (m.t === 'reveal' && m.by === this.me) this.revealed = true;
+    if (!replay) {
+      if (m.by === this.me && this.inFlight > 0) this.inFlight--;
+      // An action of mine is in the log: done for good, or too late. And a turn closed by the other captain (or the
+      // battle over) leaves behind whatever I had just done that was still on its way.
+      if (m.by === this.me && m.r !== undefined) { if (ok) this.prior = null; else this.rollback(); }
+      else if (ok && (m.t === 'timeout' || this.pub.phase === 'over')) this.rollback();
+    }
     if (replay) this.skip--;
     else if (ok) this.react(m);
     this.onChange(m, ok, replay);
@@ -621,11 +702,12 @@ export class Client {
 
   private dropsSent = new Set<number>();
   private react(m: Msg) {
-    const p = this.pub, theirs = m.by !== this.me;
+    const p = this.pub, theirs = m.by !== this.me, ender = turnEnder(m);
+    const myEnd = ender === this.me, theirEnd = ender === this.foe;
     // The maelstrom swallows another ring, or my turn ends with a ship in swallowed water (strayed there by sail or
     // current): its current drives her in to the nearest open sea. Nothing is damaged and nothing is sent: where my
     // ships lie stays mine. It comes first, before anything I answer, just as the logs are replayed when checked.
-    if (p.phase === 'battle' && (p.ring > this.ringSeen || (m.t === 'endTurn' && !theirs && p.ring > 0))) {
+    if (p.phase === 'battle' && (p.ring > this.ringSeen || (myEnd && p.ring > 0))) {
       this.ringSeen = p.ring;
       const driven = maelstromPush(this.ships, p.ring, p.treasures.filter((t) => t.side === this.me).map((t): XY => [t.x, t.y]));
       if (driven.length) this.onDrift(driven);
@@ -689,16 +771,16 @@ export class Client {
       if ((this.order.id === 'sink' && sank) || (this.order.id === 'streak' && this.streak >= 3)) { this.streak = 0; this.fulfil(); }
     }
     if (m.t === 'power' && theirs && this.merchant) this.send({ t: 'powerResult', col: shipCells(this.merchant)[1][0] });
-    if (m.t === 'endTurn' && !theirs) { for (const s of this.ships) s.chained = false; this.laden = 0; }
-    if (m.t === 'endTurn' && theirs) this.escort = false;
+    if (myEnd) { for (const s of this.ships) s.chained = false; this.laden = 0; }
+    if (theirEnd) this.escort = false;
     // The Kraken strikes my waters: when it is summoned, and again as my turn ends.
-    if (p.strike && p.kraken?.side === this.me && ((m.t === 'kraken' && theirs) || (m.t === 'endTurn' && !theirs))) {
+    if (p.strike && p.kraken?.side === this.me && ((m.t === 'kraken' && theirs) || myEnd)) {
       const { shielded, ...r } = resolveAttack(this.ships, p.strike, false, this.escort);
       if (shielded) this.escort = false;
       if (r.results.some((c) => c.r === 'hit' || c.r === 'sunk')) { this.hurt = true; if (this.order?.id === 'unscathed') this.order.n = 0; }
       this.send({ t: 'result', ...r, kraken: true });
     }
-    if (m.t === 'endTurn' && theirs && this.order && p.phase === 'battle') {
+    if (theirEnd && this.order && p.phase === 'battle') {
       if (this.order.id === 'unscathed' && !this.hurt && ++this.order.n >= 2) this.fulfil();
       else if (p.round > this.order.deadline) { this.onNote(`Orders lapsed: ${this.order.text}`); this.newOrder(this.order); }
       this.hurt = false;
@@ -716,14 +798,15 @@ export class Client {
   }
 
   /* ---------- actions ---------- */
+  private hashing = false;
   async ready(): Promise<boolean> {
-    if (this.pub.phase !== 'placement' || this.side.ready || this.inFlight || !legalPlacement(this.ships)) return false;
+    if (this.pub.phase !== 'placement' || this.side.ready || this.hashing || this.inFlight || !legalPlacement(this.ships)) return false;
     this.initial = this.ships.map(({ id, x, y, dir, rev }) => ({ id, x, y, dir, rev: !!rev }));
     this.salt = Array.from({ length: 16 }, () => Math.floor(this.rnd() * 36).toString(36)).join('');
-    this.inFlight++;
+    this.hashing = true;
     const hash = await commitHash(this.initial, this.salt);
-    this.inFlight--;
-    this.send({ t: 'ready', hash, name: this.name, ...(this.cmd ? { cmd: this.cmd } : {}) });
+    this.hashing = false;
+    this.send({ t: 'ready', p: PROTO, hash, name: this.name, ...(this.cmd ? { cmd: this.cmd } : {}) });
     return true;
   }
 
@@ -752,6 +835,13 @@ export class Client {
   /** Claim the battle: the other captain has left and not come back. */
   claimForfeit(): boolean { if (this.pub.phase === 'over') return false; this.send({ t: 'forfeit' }); return true; }
 
+  /** Close the other captain's turn: their glass has run out and their game has not ended it. */
+  callTime(): boolean {
+    if (this.pub.phase !== 'battle' || this.myTurn || this.pub.pending || this.inFlight || !mayCallTime(this.pub)) return false;
+    this.send({ t: 'timeout', round: this.pub.round });
+    return true;
+  }
+
   /** Cast a message in a bottle to the other captain (one a turn). */
   note(text: string): boolean {
     if (this.pub.phase !== 'battle' || this.pub.bottle?.[this.me] || !text.trim()) return false;
@@ -779,7 +869,7 @@ export class Client {
     return t ? [t.x, t.y] : undefined;
   }
   /** `from` is where the ship's middle lay before it moved. */
-  private moved(id: number, kind: 'sail' | 'turn', debris: XY[], from: XY, before: { ships: Ship[]; laden: number }, ap = 1) {
+  private moved(id: number, kind: 'sail' | 'turn', debris: XY[], from: XY, before: Prior, ap = 1) {
     const treasure = this.treasureUnder(id), s = this.ships.find((q) => q.id === id)!;
     const extra: { treasure?: XY; wake?: number; home?: true; ap?: number } = {};
     if (ap > 1) extra.ap = ap;
@@ -789,6 +879,7 @@ export class Client {
       if (++this.laden >= 2) extra.wake = from[1];
       if (shipCells(s).some(([x]) => x === N - 1)) extra.home = true;
     }
+    this.prior = before;
     this.send({ t: 'move', kind, debris, ...extra });
     // A move that left nothing on the chart may be taken back until anything else is done.
     if (!treasure && !debris.length && extra.wake === undefined && !extra.home) this.undoable = before;
@@ -811,7 +902,7 @@ export class Client {
   reach(id: number, delta: 1 | -1 = 1) { return this.can(1) && !this.held(id) ? sailReach(this.ships, id, delta, this.windFor(id), this.fair) : 0; }
   sail(id: number, delta: 1 | -1, steps = this.reach(id, delta)): boolean {
     if (!this.can(1) || this.held(id)) return false;
-    const before = this.keep(), from = this.middle(id), debris = sailShip(this.ships, id, delta, steps, this.windFor(id), this.fair);
+    const before = this.now(), from = this.middle(id), debris = sailShip(this.ships, id, delta, steps, this.windFor(id), this.fair);
     if (!debris) return false;
     this.acts.push({ k: 'sail', id, delta, steps });
     this.moved(id, 'sail', debris, from, before);
@@ -822,13 +913,12 @@ export class Client {
   turnCost(id: number, way: Way) { const s = this.ships.find((q) => q.id === id); return s ? turnCost(s, way) : 1; }
   canTurn(id: number, way: Way = 'right') { return this.can(this.turnCost(id, way)) && !this.held(id) && canTurnShip(this.ships, id, way); }
   turn(id: number, way: Way = 'right'): boolean {
-    const from = this.middle(id), ap = this.turnCost(id, way), before = this.keep();
+    const from = this.middle(id), ap = this.turnCost(id, way), before = this.now();
     if (!this.can(ap) || this.held(id) || !turnShip(this.ships, id, way)) return false;
     this.acts.push({ k: 'turn', id, way });
     this.moved(id, 'turn', [], from, before, ap);
     return true;
   }
-  private keep() { return { ships: JSON.parse(JSON.stringify(this.ships)) as Ship[], laden: this.laden }; }
 
   /** A blood pact needs a damaged ship that is not the merchantman nor the last afloat, once a battle. */
   canPact(id?: number): boolean {
@@ -840,6 +930,7 @@ export class Client {
   pact(id: number): boolean {
     if (!this.canPact(id)) return false;
     const s = this.ships.find((q) => q.id === id)!;
+    this.prior = this.now();
     s.sunk = true; s.chained = false;
     this.send({ t: 'pact', ship: { kind: s.kind, cls: s.cls, len: s.len, x: s.x, y: s.y, dir: s.dir, rev: !!s.rev } });
     return true;
@@ -848,6 +939,7 @@ export class Client {
   /** Ride a sea current: the whole fleet drifts one square towards `dir`. */
   current(dir: number): boolean {
     if (!this.can(ITEMS.current.ap) || !this.has('current') || !(dir >= 0 && dir <= 3)) return false;
+    this.prior = this.now();
     driftFleet(this.ships, dir, (s) => this.held(s.id));
     this.send({ t: 'current', dir });
     return true;
@@ -858,13 +950,14 @@ export class Client {
 
   fog(x: number, y: number): boolean {
     if (!inBoard(x, y) || !this.can(ITEMS.fog.ap) || !this.has('fog')) return false;
+    this.prior = this.now();
     this.fogBanks.push({ x, y, until: this.pub.round + 2 });
     this.acts.push({ k: 'fog', x, y });
     this.send({ t: 'fog' });
     return true;
   }
   /** My fog banks: where they lie is mine alone. */
-  private fogBanks: { x: number; y: number; until: number }[] = [];
+  private fogBanks: FogBank[] = [];
   /** My fog banks that still stand. */
   get fogs() { return this.fogBanks.filter((f) => f.until >= this.pub.round); }
 
@@ -873,7 +966,9 @@ export class Client {
     const at = shipAt(this.ships, x, y);
     if (!at || at.ship.sunk) return false;
     const idx = at.ship.hits[at.idx] ? at.idx : at.ship.hits.indexOf(true);
+    const was = this.now();
     if (idx < 0 || !repairShip(this.ships, at.ship.id, idx)) return false;
+    this.prior = was;
     this.acts.push({ k: 'repair', id: at.ship.id, idx });
     this.send({ t: 'repair' });
     return true;
@@ -917,7 +1012,7 @@ export class Client {
   canPower() { return this.pub.mode === 'convoy' && !this.pub.power[this.me] && this.can(1); }
   power(): boolean {
     if (!this.canPower()) return false;
-    if (this.role === 'admiral') this.escort = true;
+    if (this.role === 'admiral') { this.prior = this.now(); this.escort = true; }
     this.send({ t: 'power' });
     return true;
   }

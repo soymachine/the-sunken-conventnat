@@ -237,3 +237,83 @@ html.mob .shipViewer .side { max-height: 46vh; box-sizing: border-box; padding: 
   html.mob .shipViewer .sv { grid-template-columns: 1fr 300px; grid-template-rows: 1fr; } html.mob .shipViewer .side { max-height: 100vh; }
   html.mob .tutBox { max-width: min(374px, calc(48vw - 16px)); }
 }
+
+/* ---------- the port: sail at once with the last choices; each folds open when it is to be changed ---------- */
+html.mob #lobby.home { overflow: hidden; }
+html.mob #lobby.home .logoBox { top: calc(var(--m-in-t) + 64px); bottom: auto; height: calc(100dvh - 64px - 462px - var(--m-in-t)); min-height: 76px; width: 92vw; }
+html.mob #lobby.home .dock { position: absolute; left: 8px; right: 8px; bottom: calc(62px + var(--m-in-b)); width: auto; margin: 0; transform: none; animation: none; }
+html.mob #lobby.home .m4 .card { display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100dvh - 134px - var(--m-in-t) - var(--m-in-b)); padding: 4px 14px 14px; overflow: hidden auto; background: linear-gradient(180deg, rgba(28, 21, 13, .93), rgba(14, 11, 7, .96)); border: 1px solid rgba(176, 141, 60, .6); border-radius: 8px; box-shadow: 0 12px 30px rgba(0, 0, 0, .6); }
+html.mob #lobby.home .m4 .acc { border-bottom: 1px solid rgba(176, 141, 60, .3); flex: none; display: flex; flex-direction: column; }
+html.mob #lobby.home .m4 .acc.open { flex: 0 1 auto; min-height: 0; }
+html.mob #lobby.home .m4 .acc .tab { flex: none; flex-direction: row; align-items: center; gap: 10px; min-height: 52px; padding: 0 2px; background: none; border: 0; }
+html.mob #lobby.home .m4 .acc .tab > i { display: none; }
+html.mob #lobby.home .m4 .lbl { font: 600 13px var(--label); letter-spacing: .04em; text-transform: none; color: #c9b48a; }
+html.mob #lobby.home .m4 .acc .tab .val { margin-left: auto; font-size: 15px; letter-spacing: .06em; }
+html.mob #lobby.home .m4 .acc.open .tab .val { display: block; }
+html.mob #lobby.home .m4 .acc .tab .pen { display: block; opacity: 1; font-size: 0; width: 10px; height: 10px; margin: 0 4px 5px 2px; border: solid var(--amber); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+html.mob #lobby.home .m4 .acc.open .tab .pen { transform: rotate(225deg); margin-bottom: -5px; }
+html.mob #lobby.home .m4 .acc .body { overflow: auto; padding: 0 0 12px; }
+html.mob #lobby.home .m4 .choices.list { grid-template-columns: 1fr; gap: 8px; }
+html.mob #lobby.home .m4 .choice { min-height: 60px; padding: 6px 10px; }
+html.mob #lobby.home .m4 .choice .pic { width: 34px; height: 46px; }
+html.mob #lobby.home.joining .m4 .acc[data-step=mode] { display: none; }
+html.mob #lobby.home .m4 .who, html.mob #lobby.home .m4 .codeBox { flex: none; display: flex; align-items: center; gap: 12px; min-height: 52px; }
+html.mob #lobby.home .m4 .codeBox { display: none; border-top: 1px solid rgba(176, 141, 60, .3); }
+html.mob #lobby.home.joining .m4 .codeBox { display: flex; }
+html.mob #lobby.home .m4 .codeBox #code { margin-left: auto; min-height: 44px; }
+html.mob #lobby.home .m4 #capName { min-height: 44px; font-size: 18px; text-align: right; border-bottom: 0; }
+html.mob #lobby.home .m4 .goBox { flex: none; padding-top: 6px; }
+html.mob #lobby.home .m4 .goWave { height: 64px; }
+html.mob #lobby.home .m4 .hStatus { flex: none; margin: 0; min-height: 0; font-size: 15px; }
+html.mob #lobby.home .m4 .hStatus:not(:empty) { padding: 4px 0 8px; }
+/* The battle left half way comes first: its button takes the gold, and a new battle steps back. */
+html.mob #lobby.home .resume { flex: none; display: flex; gap: 8px; padding: 10px 0; border-bottom: 1px solid rgba(176, 141, 60, .3); }
+html.mob #lobby.home .resume[hidden] { display: none; }
+html.mob #lobby.home #resumeGo { flex: 1; min-width: 0; min-height: 60px; padding: 6px 12px; border: 1.5px solid #2a1a08; border-radius: 4px; color: #2a1a08; background: radial-gradient(circle at 35% 20%, #f6dc95, #c49a45 55%, #8a6a2a); }
+html.mob #lobby.home #resumeGo b { display: block; font: 700 16px var(--label); letter-spacing: .08em; text-transform: uppercase; }
+html.mob #lobby.home #resumeGo small { font: 600 14px var(--body); }
+html.mob #lobby.home #resumeNo { flex: none; width: 48px; background: none; border: 1px solid rgba(176, 141, 60, .5); border-radius: 4px; color: #e8d6ad; font: 700 24px/1 var(--label); }
+html.mob #lobby.home.resuming .m4 .goWave { height: 50px; background: rgba(255, 236, 190, .08); border-color: var(--brass); }
+html.mob #lobby.home.resuming .m4 .goWave .goTxt { color: #f0d489; text-shadow: none; }
+/* The room, and the search. */
+html.mob #lobby.home.inviting .m4 .card > :not(.invite):not(.seek):not(.hStatus) { display: none; }
+html.mob #lobby.home .m4 .invite, html.mob #lobby.home .m4 .seek { padding: 12px 0 4px; text-align: center; }
+html.mob #lobby.home .m4 .num { justify-content: center; font-size: 13px; }
+html.mob #lobby.home .m4 .ghost, html.mob #lobby.home .hFoot .ghost { min-height: 44px; font-size: 12px; letter-spacing: .06em; }
+html.mob #lobby.home .share { display: block; width: 100%; min-height: 56px; margin: 4px 0 10px; border: 1.5px solid #2a1a08; border-radius: 4px; color: #2a1a08; background: radial-gradient(circle at 35% 20%, #f6dc95, #c49a45 55%, #8a6a2a); font: 700 16px var(--label); letter-spacing: .06em; }
+html.mob #lobby.home .share[hidden] { display: none; }
+html.mob #lobby.home #closeRoom { width: 100%; margin-top: 8px; }
+html.mob #lobby.home .invite .link { font-size: 12px; }
+/* The corners and the foot. */
+html.mob #lobby.home .accountBar { top: calc(4px + var(--m-in-t)); }
+html.mob #lobby.home .accountBar { left: 10px; border-width: 0 20px; padding: 5px 0; gap: 4px; }
+html.mob #lobby.home .accountBar.setBar { left: auto; right: 10px; margin: 0; }
+html.mob #lobby.home .accountBar .ins { width: 34px; height: 34px; margin: 0 0 0 -8px; }
+html.mob #lobby.home .accountBar .who { display: none; } /* the name stands in its own row below */
+html.mob #lobby.home .accountBar button.plate { min-height: 44px; font-size: 12px; letter-spacing: .04em; border-width: 0 16px; min-width: 48px; justify-content: center; }
+html.mob #lobby.home #homeSet { font-size: 22px; }
+html.mob #lobby.home .homeMenu { top: calc(66px + var(--m-in-t)); right: 8px; max-height: calc(100dvh - 90px); box-sizing: border-box; overflow: auto; }
+html.mob #lobby.home .homeMenu .opt { font-size: 12px; }
+html.mob #lobby.home .homeMenu .seg button { min-height: 44px; font-size: 13px; letter-spacing: .04em; }
+html.mob #lobby.home .homeMenu .vols label { font-size: 12px; letter-spacing: .04em; min-height: 44px; }
+html.mob #lobby.home .homeMenu .vols input { height: 44px; }
+html.mob #lobby.home .hFoot { position: absolute; bottom: calc(6px + var(--m-in-b)); margin: 0; padding: 0 8px; gap: 6px; flex-wrap: nowrap; }
+html.mob #lobby.home .hFoot .ghost { flex: 1; padding: 0 4px; }
+html.mob #lobby.home .version { display: none; }
+html.mob #lobby.home .homeMenu .version { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: center; margin: 8px 0 0; font-size: 12px; letter-spacing: .02em; text-transform: none; color: #c9b48a; }
+html.mob #lobby.home .homeMenu .version a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+@media (orientation: landscape) and (max-height: 540px) {
+  html.mob #lobby.home .dock { left: auto; right: 8px; width: min(420px, 54vw); bottom: calc(6px + var(--m-in-b)); }
+  html.mob #lobby.home .m4 .card { max-height: calc(100dvh - 72px); }
+  html.mob #lobby.home .m4 .acc .tab, html.mob #lobby.home .m4 .who, html.mob #lobby.home .m4 .codeBox { min-height: 44px; }
+  html.mob #lobby.home .m4 .goWave, html.mob #lobby.home.resuming .m4 .goWave { height: 48px; }
+  html.mob #lobby.home .m4 .card { padding-bottom: 8px; }
+  html.mob #lobby.home .m4 .acc.open { min-height: 118px; }
+  html.mob #lobby.home .m4 .card:has(.acc.open) .acc:not(.open), html.mob #lobby.home .m4 .card:has(.acc.open) .who, html.mob #lobby.home .m4 .card:has(.acc.open) .resume { display: none; }
+  html.mob #lobby.home .resume { padding: 6px 0; } html.mob #lobby.home #resumeGo { min-height: 48px; padding: 2px 12px; }
+  html.mob #lobby.home .m4 .invite { padding: 4px 0 0; } html.mob #lobby.home .m4 .invite .num, html.mob #lobby.home .m4 .invite .link { display: none; }
+  html.mob #lobby.home .drums span { height: 42px; font-size: 24px; } html.mob #lobby.home .share { min-height: 46px; margin-bottom: 6px; } html.mob #lobby.home #closeRoom { margin-top: 6px; }
+  html.mob #lobby.home .m4 .hStatus:not(:empty) { padding: 4px 0 0; font-size: 13px; line-height: 1.15; }
+  html.mob #lobby.home .logoBox { left: 0; top: 62px; bottom: 62px; height: auto; width: 44vw; transform: none; }
+  html.mob #lobby.home .hFoot { right: auto; width: 44vw; box-sizing: border-box; }
+}

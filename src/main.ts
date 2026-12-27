@@ -1,14 +1,14 @@
 // Controller: lobby → session → one Client driving the scene and the HUD.
 import './ui/fonts';
 import './ui/hud.css';
-import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, roleOf } from './game/engine';
+import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, roleOf, turnEnder } from './game/engine';
 import { PHRASES, SEA_WATER, cleanName, isPhrase } from './game/phrases';
 import { recordMatch } from './net/account';
 import { ITEMS, Item } from './game/powerups';
 import { CellResult, Dir, Ship, Way, ZONE, ahead, attackCells, bowCell, cellName, clampZone, fits, flooded, headingOf, inBoard, legalPlacement, pivotCell, randomFleet, shipAt, shipCells, turned, MAELSTROM_ROUND, N, becalmed } from './game/rules';
 import { verify } from './game/verify';
-import { QuickMatch, createRoom, firebaseConfigured, joinRoom, quickMatch } from './net/firebase';
-import { LocalSession, Session } from './net/session';
+import { QuickMatch, createRoom, firebaseConfigured, joinRoom, keepSeat, quickMatch, relink } from './net/firebase';
+import { LocalSession, SavedBattle, Session } from './net/session';
 import { Cell, Ghost, Highlight, SeaScene } from './render/scene';
 import { Sfx } from './ui/audio';
 import { getLang, startI18n, touchWords, tr } from './ui/i18n';
@@ -26,7 +26,7 @@ import { Lobby } from './ui/lobby';
 const INK = 0x0d0b08, FOG = 0xcfc4a8;
 // The desk, or the phone's table (?ui=mobile).
 const mobile = tableKind() === 'mobile';
-if (mobile) touchWords();
+if (mobile) { touchWords(); keepSeat(); }
 // Spanish or English, chosen in Settings (or from the browser's language at first).
 startI18n();
 void boot();
@@ -188,7 +188,7 @@ async function follow(s: Session, code: string) {
 }
 function switchTo(old: Session, ns: Session) {
   rematchStop?.(); rematchStop = null; rematchBusy = false;
-  try { localStorage.removeItem(storeKey()); } catch { /* ignore */ }
+  try { localStorage.removeItem(storeKey()); localStorage.removeItem(seatKey()); } catch { /* ignore */ }
   old.finished?.(); old.close();
   if (ns.code) location.hash = ns.code;
   void start(ns, captainName);
@@ -219,10 +219,8 @@ const lobby = new Lobby({
     lobby.busy(true);
     try {
       const s = await createRoom(mode);
-      lobby.showCode(s.code);
       location.hash = s.code;
-      await s.guest();
-      start(s, name);
+      await sit(s, name);
     } catch (e) { lobby.busy(false); lobby.status((e as Error).message, true); }
   },
   // The quick match: look for any captain on the same kind of battle; the panel shows the time and the queue.
@@ -242,17 +240,102 @@ const lobby = new Lobby({
     } catch (e) { lobby.status((e as Error).message || 'The online match failed. Try again.', true); }
     finally { clearInterval(tick); if (seeking === q) seeking = null; lobby.seek(null); lobby.busy(false); }
   },
+  closeRoom: () => {
+    const s = hosting; hosting = null;
+    void s?.abandon?.();
+    history.replaceState(null, '', location.pathname + location.search);
+    lobby.status(''); lobby.show(true);
+  },
+  resume: () => resume(),
+  forget: () => { try { const l = lastRoom(); localStorage.removeItem(SOLO); localStorage.removeItem(ROOM); if (l) localStorage.removeItem(l.key); } catch { /* ignore */ } offerResume(); },
   cancelQuick: () => { const q = seeking; seeking = null; q?.cancel(); lobby.seek(null); lobby.busy(false); },
   join: async (name, code) => {
     lobby.busy(true);
     lobby.status('Hailing the room…');
-    try { const s = await joinRoom(code); location.hash = code; start(s, name); }
+    try { const s = await joinRoom(code); location.hash = code; await sit(s, name); }
     catch (e) { lobby.busy(false); lobby.status((e as Error).message, true); }
   },
-}, firebaseConfigured);
+}, firebaseConfigured, mobile);
 
 const storeKey = () => (session?.code ? `tsc:room:${session.code}:${session.me}` : '');
-function save() { const k = storeKey(); if (k) try { localStorage.setItem(k, JSON.stringify(c.snapshot())); } catch { /* ignore */ } }
+function save() {
+  const s = session, k = storeKey();
+  if (!s) return;
+  try {
+    if (k) {
+      localStorage.setItem(k, JSON.stringify(c.snapshot()));
+      if (mobile && c.pub.phase !== 'over') localStorage.setItem(ROOM, JSON.stringify({ code: s.code, key: k, t: Date.now(), name: captainName, foe: c.foeSide.name, mode: s.mode }));
+    } else if (mobile && s instanceof LocalSession) {
+      if (c.pub.phase === 'battle') localStorage.setItem(SOLO, JSON.stringify(s.keep(c, __APP_VERSION__)));
+      else localStorage.removeItem(SOLO);
+    }
+  } catch { /* ignore */ }
+}
+/** Save once whatever is being done has finished: against the machine, a message and all its answers. */
+let saving = false;
+const saveSoon = () => { if (saving) return; saving = true; queueMicrotask(() => { saving = false; save(); }); };
+
+/* ---------- taking a battle up again ---------- */
+// A phone may close the page while its captain is in another app. A room's address brings them straight back (its code
+// is in it); opened afresh, the port offers the battle that was left, online or against the machine.
+const SOLO = 'tsc:solo', ROOM = 'tsc:last', DAY = 24 * 3600_000;
+const readJson = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) || 'null') as T | null; } catch { return null; } };
+type LastRoom = { code: string; key: string; t: number; name: string; foe: string; mode: Session['mode'] };
+const lastRoom = () => { const l = readJson<LastRoom>(ROOM); return l && firebaseConfigured && Date.now() - l.t < DAY ? l : null; };
+/** A battle kept by another version of the game may not replay the same: it is let go. */
+const lastSolo = () => { const l = readJson<SavedBattle>(SOLO); return l && l.v === __APP_VERSION__ && Date.now() - l.t < 7 * DAY ? l : null; };
+function offerResume() {
+  if (!mobile) return;
+  const room = lastRoom(), solo = room ? null : lastSolo();
+  lobby.resume(room ? { foe: room.foe || 'Your rival', mode: room.mode } : solo ? { foe: 'The machine', mode: solo.mode } : null);
+}
+function resume() {
+  const room = lastRoom(), solo = lastSolo();
+  if (room) {
+    lobby.busy(true); lobby.status(`Returning to room ${room.code}…`);
+    joinRoom(room.code).then((s) => { location.hash = room.code; return sit(s, room.name); })
+      .catch((e) => { try { localStorage.removeItem(ROOM); } catch { /* ignore */ } offerResume(); lobby.busy(false); lobby.status((e as Error).message, true); });
+  } else if (solo) { lastBot = { name: solo.name, mode: solo.mode }; void start(new LocalSession(solo.mode, 700, Math.random, true, solo), solo.name); }
+}
+
+/** The room this captain has opened and is waiting in. */
+let hosting: Session | null = null;
+/** Take a seat: a host whose rival has not come yet (or who reloaded meanwhile) waits in port with the room's code. */
+async function sit(s: Session, name: string) {
+  if (s.seated === false) {
+    hosting = s;
+    lobby.busy(true); lobby.showCode(s.code!);
+    await s.guest!();
+    if (hosting !== s) return;
+    hosting = null;
+  }
+  await start(s, name);
+}
+
+// One seat, one page: if the same captain's battle is opened in another tab, this one lets it go. Two pages answering
+// for one fleet would tell the rival different things.
+const PAGE = Math.random().toString(36).slice(2);
+const seatKey = () => (session?.code ? `tsc:seat:${session.code}:${session.me}` : '');
+function yieldSeat() {
+  const k = seatKey();
+  if (!k) return;
+  let holder: string | null = PAGE;
+  try { holder = localStorage.getItem(k); } catch { /* storage unavailable */ }
+  if (!holder || holder === PAGE) return;
+  session!.close(); session = null; stopCountdown();
+  history.replaceState(null, '', location.pathname + location.search);
+  hud.show(false); lobby.show(true); soundtrack();
+  lobby.status('This battle goes on in another tab.');
+}
+addEventListener('tsc:lang', () => offerResume());
+addEventListener('storage', (e) => { if (e.key && e.key === seatKey()) yieldSeat(); });
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); save(); return; }
+  yieldSeat();
+  if ((session?.code || hosting) && hiddenAt && Date.now() - hiddenAt > 15_000) relink();
+  if (session) refresh();
+});
 
 /**
  * True when this page's art is no longer on the site: a tab left open across several deploys. Checked as a game
@@ -265,9 +348,9 @@ async function artGone() {
 async function start(s: Session, name: string) {
   if (await artGone()) { location.reload(); return; }
   session = s; captainName = name; rematchStop?.(); rematchStop = null; rematch = { mine: false, theirs: false };
-  c = new Client(s.me, s.seed, (m) => s.send(m), Math.random, name, s.mode);
-  let snap: Snapshot | null = null;
-  try { snap = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch { /* ignore */ }
+  c = new Client(s.me, s.seed, (m) => { s.send(m); saveSoon(); }, Math.random, name, s.mode);
+  const snap = s instanceof LocalSession ? s.saved?.me ?? null : readJson<Snapshot>(storeKey());
+  if (s.code) try { localStorage.setItem(seatKey(), PAGE); } catch { /* ignore */ }
   if (snap) c.restore(snap);
   mode = 'fire'; selected = lifted = handled = null; busy = false; queue.length = 0; foeOnline = true; flying.clear();
   scene.reset(); touch?.reset();
@@ -277,7 +360,7 @@ async function start(s: Session, name: string) {
   c.onNote = (t) => hud.log(t, 'good');
   c.onDrift = (ships) => hud.log(L(`The maelstrom's current drives ${names(ships).replace(/^Your/, 'your')} in to open water.`, `La corriente del Maelstrom arrastra ${toObj(ships)} hacia aguas abiertas.`), '');
   c.onChange = (m, ok, replay) => {
-    save();
+    saveSoon();
     if (!ok) return;
     if (replay) { quiet = true; refresh(); quiet = false; return; }
     if (m.t === 'result') for (const r of m.results) for (const [x, y] of r.skip ? [[r.x, r.y], r.skip] : [[r.x, r.y]]) flying.add(`${m.by === c.me ? 'own' : 'enemy'}:${x},${y}`);
@@ -321,7 +404,7 @@ async function start(s: Session, name: string) {
     c.receive(screen(m));
   }, (on) => { if (!on && foeOnline) foeGoneAt = performance.now(); foeOnline = on; refresh(); paintRematch(); });
   // The first battle against the machine is guided, once.
-  if (s instanceof LocalSession && !Tutorial.seen()) tutorial.start(c); else if (tutorial.active) tutorial.stop(false);
+  if (s instanceof LocalSession && !s.saved && !Tutorial.seen()) tutorial.start(c); else if (tutorial.active) tutorial.stop(false);
   Object.assign(window, { __client: c, __screen: (cell: Cell) => scene.screen(cell), __bot: (s as LocalSession).bot });
 }
 
@@ -360,7 +443,7 @@ function recordBattle(fair?: boolean) {
 function leave() {
   stopCountdown();
   if (tutorial.active) tutorial.stop(false);
-  try { localStorage.removeItem(storeKey()); } catch { /* ignore */ }
+  try { localStorage.removeItem(storeKey()); localStorage.removeItem(seatKey()); localStorage.removeItem(session?.code ? ROOM : SOLO); } catch { /* ignore */ }
   rematchStop?.(); rematchStop = null;
   // Online, this captain is done with the room; once both are, it is deleted.
   session?.finished?.();
@@ -370,6 +453,7 @@ function leave() {
   hud.show(false);
   lobby.status('');
   lobby.show(true);
+  offerResume();
   soundtrack();
 }
 
@@ -408,8 +492,9 @@ async function drain() {
     if (m.t === 'claim' && mine) scene.coins({ side: 'own', x: m.x, y: m.y }, true);
     if (m.t === 'move' && mine) sfx.play('creak');
     if (m.t === 'buy' && mine) sfx.play('coin');
-    if (m.t === 'endTurn' && c.myTurn) sfx.play('bell');
-    if (m.t === 'endTurn' && !c.myTurn && mine) sfx.play('hourglass');
+    const ender = turnEnder(m);
+    if (ender !== null && c.myTurn) sfx.play('bell');
+    if (ender === c.me && !c.myTurn) sfx.play('hourglass');
     describe(m, mine);
     refresh();
   }
@@ -503,6 +588,9 @@ function describe(m: Msg, mine: boolean) {
       break;
     case 'powerResult': hud.log(mine ? `The Corsair has your merchantman's column: ${cellName(m.col, 0)[0]}.` : `Dead Reckoning: the merchantman is in column ${cellName(m.col, 0)[0]}.`, mine ? 'bad' : 'good'); break;
     case 'order': if (!mine) hud.log(`${foe} fulfils secret orders: ${m.reward} doubloons.`); break;
+    case 'timeout':
+      hud.log(mine ? `${foe} let the glass run out: their turn is over.` : 'Your glass ran out while you were away: your turn is over.', mine ? '' : 'bad');
+    // falls through
     case 'endTurn':
       if (c.pub.current === 0 && c.pub.phase === 'battle') hud.log(`Round ${c.pub.round}`, 'head');
       weather();
@@ -699,16 +787,29 @@ function soundtrack() {
 /* ---------- the turn's clock, and (online) the link to the other captain ---------- */
 // A turn lasts TURN_SECONDS of its mode; in the last seconds the clock ticks, and at 0 your turn ends by itself.
 // Against the machine it runs too, but not in the guided first battle, and it stops while the tab is hidden.
-let turnStart = performance.now(), lastTick = -1, foeGoneAt = 0;
+// Online it is measured by the server's clock, from the message that opened the turn: neither a reload nor a phone that
+// slept starts it again. `held` is the time the glass has stood still on this screen (shots and sinkings playing out).
+// A turn whose time is up and whose captain's own game does not end it (a locked phone) is closed by the other's, after
+// a margin for their link and their animations: short once they are known to be gone, longer while they seem present.
+let turnStart = performance.now(), held = 0, beat = performance.now(), lastTick = -1, foeGoneAt = 0;
+const GRACE_GONE = 10, GRACE_HERE = 25;
+/** Seconds of this turn gone by. */
+function elapsed() {
+  const p = c.pub, now = session?.now?.();
+  if (now === undefined || p.turnAt === undefined) return (performance.now() - turnStart) / 1000;
+  return Math.max(0, (p.pending ? p.askedAt ?? now : now) - p.turnAt - held) / 1000;
+}
 const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 setInterval(() => {
-  const online = !!session?.code;
+  const online = !!session?.code, now = performance.now(), dt = Math.min(1500, now - beat);
+  beat = now;
   if (!session || !c || c.pub.phase !== 'battle' || (!online && tutorial.active)) hud.setClock(null);
   else {
     // The glass stops while a shot or a sinking plays out (and, against the machine, while the tab is hidden).
-    if (busy || (!online && document.hidden)) turnStart += 250;
+    if (busy || (!online && document.hidden)) { turnStart += dt; if (!c.pub.pending) held += dt; }
     const total = TURN_SECONDS[session.mode], warn = Math.min(15, Math.round(total / 3));
-    const left = Math.max(0, total - (performance.now() - turnStart) / 1000);
+    const left = Math.max(0, total - elapsed());
+    if (online && !c.myTurn && !busy && elapsed() > total + (foeOnline ? GRACE_HERE : GRACE_GONE)) c.callTime();
     hud.setClock(left, total, c.myTurn, warn);
     if (c.myTurn && left > 0 && left <= warn && Math.ceil(left) !== lastTick) { lastTick = Math.ceil(left); sfx.play('tick'); }
     if (c.myTurn && left <= 0 && c.can() && !busy) { hud.log('The glass ran out: your turn is over.', 'bad'); c.endTurn(); }
@@ -745,7 +846,7 @@ function refresh() {
   scene.setTurn(c.pub.phase !== 'battle' || c.myTurn);
   // Announce each new turn once, with a ribbon across the screen.
   const turnKey = c.pub.phase === 'battle' ? `${c.pub.round}:${c.pub.current}` : '';
-  if (turnKey !== lastTurnKey) { turnStart = performance.now(); lastTick = -1; }
+  if (turnKey !== lastTurnKey) { turnStart = performance.now(); held = 0; lastTick = -1; }
   if (turnKey && turnKey !== lastTurnKey && !quiet) hud.herald(c.myTurn ? 'Your turn' : 'The enemy moves', `Round ${c.pub.round} · ${(c.pub.wind ?? 0) < 0 ? 'flat calm' : `wind ${['east', 'south', 'west', 'north'][c.pub.wind ?? 0]}`}`, c.myTurn);
   if (turnKey && turnKey !== lastTurnKey) hud.setHint(c.myTurn ? HINTS[mode] || '' : 'The enemy is at the helm. Watch your waters…');
   lastTurnKey = turnKey;
@@ -1018,6 +1119,7 @@ addEventListener('keydown', (e) => {
 
 hud.show(false);
 lobby.show(true);
+offerResume();
 // The port has its own music from the start (it plays once the page has been clicked: browsers wait for that).
 soundtrack();
 // A room code in the address takes you straight back to your seat.
@@ -1030,5 +1132,5 @@ if (firebaseConfigured && /^[A-Z0-9]{4}$/.test(invited) && !/^[A-Z0-9]{4}$/.test
 } else if (firebaseConfigured && /^[A-Z0-9]{4}$/.test(wanted)) {
   lobby.busy(true);
   lobby.status(`Returning to room ${wanted}…`);
-  joinRoom(wanted).then((s) => start(s, localStorage.getItem('tsc:name') || 'Captain')).catch((e) => { lobby.busy(false); lobby.status(e.message, true); });
+  joinRoom(wanted).then((s) => sit(s, localStorage.getItem('tsc:name') || 'Captain')).catch((e) => { lobby.busy(false); lobby.status(e.message, true); });
 }

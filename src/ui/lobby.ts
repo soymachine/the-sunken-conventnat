@@ -4,14 +4,16 @@
 //   1  the band as an accordion: the name and the button always there, only the step at hand opened;
 //   2  a column of orders down the left side, the steps unfolding one at a time between the name and the button;
 //   3  the order as one sentence ("Captain [name] sets sail for a [Classic] battle against [the machine]").
+//   4  the phone's (always there, never on the desk): the button and what it will do, the rest folded under it.
 // Each of 1–3 shows a different button tied to the logo: a wave of its teal sea (1), its ribbon held by two
 // tentacles (2), its anchor on the compass rose, weighed as you sail (3).
 import './home.css';
 import { Mode, TURN_SECONDS } from '../game/engine';
-import { Lang, getLang, setLang } from './i18n';
+import { Lang, getLang, setLang, tr } from './i18n';
 import { openHowTo } from './howto';
 import { openShipViewer } from './shipViewer';
 import { mountAccountBar } from './captain';
+import { TableKind, chooseTable, coarse } from './table';
 
 export interface LobbyHandlers {
   bot(name: string, mode: Mode): void;
@@ -21,6 +23,11 @@ export interface LobbyHandlers {
   quick(name: string, mode: Mode): void;
   /** Call off the search. */
   cancelQuick(): void;
+  /** Give up the room just opened, before anyone has joined it. */
+  closeRoom?(): void;
+  /** The battle left half way: take it up again, or let it go. */
+  resume?(): void;
+  forget?(): void;
   /** The sound, for the port's settings: whether it is off, the channel volumes, and changing them. */
   sound?: { muted(): boolean; toggle(): boolean; vol(): Record<string, number>; setVol(k: 'music' | 'sfx' | 'ambience' | 'ui', v: number): void };
 }
@@ -90,13 +97,16 @@ const ANCHOR = `<svg class="anchor" viewBox="-50 -50 100 100" aria-hidden="true"
     <path d="M-34 3 L-21 9 L-31 18 Z M34 3 L21 9 L31 18 Z" fill="${c}" stroke="${c}" stroke-width="${i ? 1 : 5}" stroke-linejoin="round"/>`).join('')}</svg>`;
 const GO_ANCHOR = `<button type="button" class="goBtn goAnchor" id="go"><span class="medal" aria-hidden="true">${ROSE}${ANCHOR}</span><span class="band"><span class="goTxt"></span></span></button>`;
 
+/** Words put together here, out of the translator's reach. */
+const say = (t: string) => (getLang() === 'es' ? tr(t) : t);
+
 export class Lobby {
   private root = document.getElementById('lobby')!;
   private q = <T extends Element>(s: string) => this.root.querySelector(s) as T;
-  private variant = Math.max(0, Math.min(3, Number(new URLSearchParams(location.search).get('menu')) || 0));
+  private variant: number;
 
-  constructor(on: LobbyHandlers, online: boolean) {
-    const v = this.variant;
+  constructor(on: LobbyHandlers, online: boolean, phone = false) {
+    const v = this.variant = phone ? 4 : Math.max(0, Math.min(3, Number(new URLSearchParams(location.search).get('menu')) || 0));
     const docks = [
       // 0 · The band: three steps side by side.
       `<div class="dock">
@@ -129,18 +139,29 @@ export class Lobby {
         <div class="pop" data-for="mode" hidden>${modeChoices('two')}</div>
         <div class="pop" data-for="foe" hidden>${foeChoices('four')}</div>
         <div class="goRow">${GO_ANCHOR}</div>${INVITE}${SEEK}${STATUS}</div>`,
+      // 4 · The phone: sail at once with the last choices; each folds open above the button when it is to be changed.
+      `<div class="dock m4"><div class="card">
+        <div class="resume" hidden><button type="button" class="plaque" id="resumeGo"><b>Resume the battle</b><small></small></button><button type="button" class="drop" id="resumeNo" aria-label="Leave that battle">×</button></div>
+        ${acc('mode', 1, 'Kind of battle', `${modeChoices('list')}<p class="note">In a friend's room, its captain has already chosen.</p>`)}
+        ${acc('foe', 2, 'Your rival', foeChoices('list'))}
+        <div class="who"><span class="lbl">Captain's name</span>${NAME}</div>
+        <div class="codeBox"><span class="lbl">Room code</span>${CODE}</div>
+        ${INVITE}${SEEK}${STATUS}<div class="goBox">${GO_WAVE}</div>
+      </div></div>`,
     ];
     this.root.classList.add('home', `v${v}`);
     this.root.innerHTML = `
       <div class="hero" aria-hidden="true"><div class="art"></div></div>
       <h1 class="logoBox"><img src="/ui/home_logo.webp" alt="The Sunken Covenant — a naval strategy game" draggable="false"></h1>
-      <div class="accountBar setBar"><button type="button" class="plate" id="homeSet" data-keep="1" aria-expanded="false" aria-controls="homeMenu">Settings</button></div>
+      <div class="accountBar setBar"><button type="button" class="plate" id="homeSet" data-keep="1" aria-expanded="false" aria-controls="homeMenu"${phone ? ' aria-label="Settings">⚙\uFE0E' : '>Settings'}</button></div>
       <div class="homeMenu" id="homeMenu" hidden>
         <p class="opt">Language</p>
         <div class="seg" role="radiogroup" aria-label="Language" translate="no"><button type="button" data-keep="1" data-lang="en">English</button><button type="button" data-keep="1" data-lang="es">Español</button></div>
         <p class="opt">Sound</p>
         <div class="seg" role="radiogroup" aria-label="Sound"><button type="button" data-keep="1" data-snd="on">On</button><button type="button" data-keep="1" data-snd="off">Off</button></div>
         <div class="vols">${[['music', 'Music'], ['sfx', 'Effects'], ['ambience', 'Ambience'], ['ui', 'Interface']].map(([k, n]) => `<label><span>${n}</span><input type="range" min="0" max="1" step="0.05" data-vol="${k}" aria-label="${n}"></label>`).join('')}</div>
+        ${phone || coarse() ? `<p class="opt">Table</p>
+        <div class="seg" role="radiogroup" aria-label="Table"><button type="button" data-keep="1" data-table="mobile"${phone ? ' class="on"' : ''}>Phone</button><button type="button" data-keep="1" data-table="desk"${phone ? '' : ' class="on"'}>Computer</button></div>` : ''}
       </div>
       ${docks[v]}
       <footer class="hFoot">
@@ -165,6 +186,7 @@ export class Lobby {
     this.root.querySelectorAll<HTMLElement>('[data-lang]').forEach((b) => (b.onclick = () => { setLang(b.dataset.lang as Lang); paintSet(); }));
     this.root.querySelectorAll<HTMLElement>('[data-snd]').forEach((b) => (b.onclick = () => { if ((b.dataset.snd === 'off') !== (on.sound?.muted() ?? false)) on.sound?.toggle(); paintSet(); }));
     this.root.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((i) => (i.oninput = () => on.sound?.setVol(i.dataset.vol as 'music', +i.value)));
+    this.root.querySelectorAll<HTMLElement>('[data-table]').forEach((b) => (b.onclick = () => { if (!b.classList.contains('on')) chooseTable(b.dataset.table as TableKind); }));
     paintSet();
     this.q<HTMLElement>('#howLink').onclick = () => openHowTo();
     this.q<HTMLElement>('#ships3d').onclick = () => void openShipViewer();
@@ -180,10 +202,11 @@ export class Lobby {
     const kept = (k: string, d: string) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
     const keep = (k: string, val: string) => { try { localStorage.setItem(k, val); } catch { /* storage unavailable */ } };
     const returning = kept('tsc:mode', '') !== '';
-    let mode = (kept('tsc:mode', 'classic') === 'blitz' ? 'blitz' : 'classic') as Mode;
+    // On the phone a first battle is a Blitz: larger squares and shorter turns.
+    let mode = (kept('tsc:mode', phone ? 'blitz' : 'classic') === 'blitz' ? 'blitz' : 'classic') as Mode;
     let foe = kept('tsc:foe', 'bot') as Foe;
     if (!online || !['bot', 'quick', 'create', 'join'].includes(foe)) foe = 'bot';
-    let open: Step | null = returning ? null : 'mode';
+    let open: Step | null = returning || phone ? null : 'mode';
     let pop: Step | null = null;
 
     const paint = () => {
@@ -221,6 +244,7 @@ export class Lobby {
     const next = (after: Step) => {
       if (v === 3) { pop = null; return; }
       if (v === 0) return;
+      if (v === 4) { open = null; return; }
       open = after === 'mode' ? 'foe' : null;
       if (!open) (foe === 'join' ? codeIn : name).focus({ preventScroll: true });
     };
@@ -228,6 +252,7 @@ export class Lobby {
     this.root.querySelectorAll<HTMLElement>('[data-foe]').forEach((b) => (b.onclick = () => {
       foe = b.dataset.foe as Foe; keep('tsc:foe', foe); next('foe'); paint();
       if (foe === 'join') codeIn.focus({ preventScroll: true });
+      if (v === 4 && foe === 'create') this.status('');
     }));
     this.root.querySelectorAll<HTMLElement>('[data-open]').forEach((t) => (t.onclick = () => {
       const s = t.dataset.open as Step;
@@ -257,6 +282,19 @@ export class Lobby {
     name.onkeydown = (e) => { if (e.key === 'Enter') go(); };
     codeIn.onkeydown = (e) => { if (e.key === 'Enter') go(); };
     this.pickFoe = (f) => { foe = f; open = null; paint(); };
+    if (phone) {
+      // The version and the legal links go into Settings: the foot keeps what a thumb needs.
+      menu.append(this.q('.hFoot .version'));
+      this.q<HTMLElement>('#resumeGo').onclick = () => on.resume?.();
+      this.q<HTMLElement>('#resumeNo').onclick = () => on.forget?.();
+      // The phone's own share sheet first (a friend is a message away); copying stays for browsers without one.
+      const btns = this.q<HTMLElement>('.invite .inviteBtns');
+      btns.insertAdjacentHTML('beforebegin', '<button type="button" class="share" id="shareRoom" data-keep="1">Send the invitation</button>');
+      btns.insertAdjacentHTML('afterend', '<button type="button" class="ghost" id="closeRoom" data-keep="1">Close the room</button>');
+      this.q<HTMLElement>('#shareRoom').hidden = !navigator.share;
+      this.q<HTMLElement>('#shareRoom').onclick = () => void navigator.share({ title: 'The Sunken Covenant', text: say('Join me in a naval battle!'), url: this.link }).catch(() => { /* closed without choosing */ });
+      this.q<HTMLElement>('#closeRoom').onclick = () => on.closeRoom?.();
+    }
     this.q<HTMLElement>('#seekCancel').onclick = () => on.cancelQuick();
     this.q<HTMLElement>('#seekBot').onclick = () => { on.cancelQuick(); on.bot(who(), mode); };
     if (!online) {
@@ -267,6 +305,15 @@ export class Lobby {
   }
 
   show(v: boolean) { this.root.hidden = !v; if (v) { this.invite(false); this.seek(null); this.busy(false); } }
+  private link = '';
+  /** The phone's port offers the battle that was left half way. */
+  resume(b: { foe: string; mode: Mode } | null) {
+    const r = this.root.querySelector<HTMLElement>('.resume');
+    if (!r) return;
+    r.hidden = !b;
+    this.root.classList.toggle('resuming', !!b);
+    if (b) r.querySelector('small')!.textContent = `${say(MODES.find((m) => m.id === b.mode)?.name ?? 'Convoy')} · ${say(b.foe)}`;
+  }
   private pickFoe: (f: Foe) => void = () => {};
   /** The room is open: its code takes the place of the steps, the name and the button. */
   private invite(on: boolean) {
@@ -293,7 +340,7 @@ export class Lobby {
   /** The room is open: show its code, with ways to pass it on. */
   showCode(code: string) {
     this.q<HTMLElement>('.drums').innerHTML = [...code].map((c) => `<span>${c}</span>`).join('');
-    const link = `${location.origin}/?join=${code}`;
+    const link = this.link = `${location.origin}/?join=${code}`;
     this.q<HTMLElement>('#inviteLink').textContent = link;
     const copy = (id: string, text: string, done: string) => {
       const b = this.q<HTMLButtonElement>(id), label = b.textContent;
@@ -313,6 +360,6 @@ export class Lobby {
     this.q<HTMLInputElement>('#code').value = code;
     this.pickFoe('join');
     this.status(`You are invited to room ${code}. Sign your name and press Join.`);
-    this.q<HTMLInputElement>('#capName').focus();
+    if (this.variant !== 4) this.q<HTMLInputElement>('#capName').focus();
   }
 }

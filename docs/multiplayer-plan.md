@@ -88,7 +88,7 @@ game).
 ## Guest play
 
 - Guests keep working exactly as now: open the link, choose a name, play.
-- A guest's identity lives in the browser tab (session persistence). Closing the tab loses the seat;
+- A guest's identity lives in the browser tab (session persistence; on the phone's table, in the browser, so the seat survives a closed tab). Closing the tab loses the seat;
   reloading keeps it. With an authoritative server we can add a short "rejoin code" so a guest can come back
   from another tab.
 - Guests can be limited (e.g. no ranked games, one open room at a time) without blocking casual play.

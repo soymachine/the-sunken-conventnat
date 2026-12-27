@@ -14,15 +14,28 @@ export type Table = Pick<Hud,
 export type TableKind = 'desk' | 'mobile';
 
 /**
- * Which table to lay: the desk, or the phone's with `?ui=mobile` (`?ui=desktop` goes back). The choice lasts as
- * long as the tab, so it survives the reloads and address changes of a room.
+ * Which table to lay: the phone's on a phone, the desk anywhere else. Settings can change it for good on this device;
+ * `?ui=mobile` and `?ui=desktop` do so for as long as the tab lasts, through the reloads and address changes of a room.
  */
-export function tableKind(search = location.search, store: Pick<Storage, 'getItem' | 'setItem'> | null = tabStore()): TableKind {
+export function tableKind(search = location.search, store: Pick<Storage, 'getItem' | 'setItem'> | null = tabStore(), kept = chosen(), phone = onPhone()): TableKind {
   const asked = new URLSearchParams(search).get('ui');
   const kind = asked === 'mobile' ? 'mobile' : asked === 'desktop' ? 'desk' : null;
   try {
     if (kind) { store?.setItem('tsc:ui', kind); return kind; }
-    return store?.getItem('tsc:ui') === 'mobile' ? 'mobile' : 'desk';
+    const tab = store?.getItem('tsc:ui') ?? kept;
+    return tab === 'mobile' || tab === 'desk' ? tab : phone ? 'mobile' : 'desk';
   } catch { return kind ?? 'desk'; }
+}
+/** A screen touched rather than pointed at. */
+export const coarse = () => { try { return matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches; } catch { return false; } };
+/** A phone: touched, and no wider than a hand on its short side (tablets keep the desk). */
+const onPhone = () => coarse() && Math.min(screen.width, screen.height) < 540;
+const chosen = () => { try { return localStorage.getItem('tsc:table'); } catch { return null; } };
+/** Settings: lay the other table from now on, on this device. */
+export function chooseTable(kind: TableKind) {
+  try { localStorage.setItem('tsc:table', kind); sessionStorage.setItem('tsc:ui', kind); } catch { /* storage unavailable */ }
+  const u = new URL(location.href);
+  u.searchParams.delete('ui');
+  location.replace(u.href.split('#')[0]);
 }
 function tabStore() { try { return sessionStorage; } catch { return null; } }

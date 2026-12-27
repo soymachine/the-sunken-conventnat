@@ -69,6 +69,9 @@ const EXACT: Record<string, string> = {
   'One escorts the cargo home, the other plunders it. Roles are drawn by lot.': 'Uno escolta la carga hasta puerto, el otro la saquea. Los papeles se sortean.',
   'Play the machine': 'Jugar contra la máquina', 'or sail against a friend': 'o navega contra un amigo', 'Create a room': 'Crear una sala',
   Join: 'Unirse', 'Your room': 'Tu sala', 'Copy code': 'Copiar código', 'Copy invite link': 'Copiar enlace', CODE: 'CÓDIGO', 'Room code': 'Código de sala',
+  'Send the invitation': 'Enviar la invitación', 'Close the room': 'Cerrar la sala', 'Join me in a naval battle!': '¡Te reto a una batalla naval!', 'Resume the battle': 'Seguir la batalla', 'Leave that battle': 'Dejar esa batalla',
+  Table: 'Mesa', Phone: 'Móvil', Computer: 'Ordenador', 'This battle goes on in another tab.': 'Esta batalla sigue en otra pestaña.',
+  'Your glass ran out while you were away: your turn is over.': 'Se te acabó el tiempo mientras no estabas: tu turno ha terminado.',
   Copied: 'Copiado', 'Link copied': 'Enlace copiado', 'A room code has four characters.': 'El código de sala tiene cuatro caracteres.',
   'Send the code or the link to your rival. The battle begins as soon as they join…': 'Envía el código o el enlace a tu rival. La batalla empieza en cuanto se una…',
   // The quick match
@@ -334,6 +337,7 @@ const PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^(.+) has lost contact\. Waiting for them to return… (\d+:\d\d)$/, (m) => `${tr(m[1])} ha perdido el contacto. Esperando a que vuelva… ${m[2]}`],
   [/^(.+) has been gone for (\d+:\d\d)\. They may not come back: wait, or go back to port\.$/, (m) => `${tr(m[1])} lleva ${m[2]} desaparecido. Puede que no vuelva: espera o vuelve a puerto.`],
   [/^(.+) has been gone for (\d+:\d\d)\. Claim the victory, or keep waiting\.$/, (m) => `${tr(m[1])} lleva ${m[2]} desaparecido. Reclama la victoria o sigue esperando.`],
+  [/^(.+) let the glass run out: their turn is over\.$/, (m) => `A ${tr(m[1])} se le acabó el tiempo: su turno ha terminado.`],
   [/^(\d+) other captains are waiting$/, (m) => `${m[1]} capitanes más esperan`],
   [/^Waiting for (.+)…$/, (m) => `Esperando a ${tr(m[1])}…`],
   [/^(.+) wants a rematch!$/, (m) => `¡${tr(m[1])} quiere la revancha!`],

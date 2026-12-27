@@ -1,8 +1,8 @@
 // Network sessions over Firebase Realtime Database (free Spark plan, no server code).
 // A room is an append-only log of messages; both captains replay it in key order.
 import { FirebaseApp, initializeApp } from 'firebase/app';
-import { browserSessionPersistence, connectAuthEmulator, getAuth, setPersistence, signInAnonymously } from 'firebase/auth';
-import { Database, DatabaseReference, connectDatabaseEmulator, endAt, get, getDatabase, limitToFirst, off, onChildAdded, onDisconnect, onValue, orderByChild, orderByValue, push, query, ref, remove, runTransaction, serverTimestamp, set, update } from 'firebase/database';
+import { browserLocalPersistence, browserSessionPersistence, connectAuthEmulator, getAuth, setPersistence, signInAnonymously } from 'firebase/auth';
+import { Database, DatabaseReference, connectDatabaseEmulator, endAt, get, getDatabase, goOffline, goOnline, limitToFirst, onChildAdded, onChildChanged, onDisconnect, onValue, orderByChild, orderByValue, push, query, ref, remove, runTransaction, serverTimestamp, set, update } from 'firebase/database';
 import { Mode, Msg } from '../game/engine';
 import { Session } from './session';
 
@@ -20,6 +20,11 @@ export const firebaseOptions = () => ({
 export const useEmulator = !!env.VITE_FIREBASE_EMULATOR;
 
 let app: FirebaseApp | undefined, db: Database, uid = '';
+/** On a phone the seat belongs to the browser rather than the tab: phones drop tabs, and the captain comes back in a new one. */
+let lasting = false;
+export const keepSeat = () => { lasting = true; };
+/** Back from another app: the old link may be dead without knowing it, so it is made again rather than waited for. */
+export const relink = () => { if (app) { goOffline(db); goOnline(db); } };
 async function connect(): Promise<void> {
   if (app) return;
   const emu = !!env.VITE_FIREBASE_EMULATOR;
@@ -33,7 +38,7 @@ async function connect(): Promise<void> {
   // Each tab is its own captain: with the default (shared) persistence, two tabs of one browser were
   // the same player, and a second tab joining a room took the host's own seat. A tab keeps its identity
   // across reloads, so a captain can still return to a battle in progress.
-  await setPersistence(auth, browserSessionPersistence);
+  await setPersistence(auth, lasting ? browserLocalPersistence : browserSessionPersistence);
   uid = (await signInAnonymously(auth)).user.uid;
 }
 
@@ -48,8 +53,20 @@ export async function reportError(r: { kind: string; msg: string; stack?: string
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
 
+/** A message as the log keeps it. */
+type Row = Record<string, unknown> & { uid: string; ts: number };
+
 class FirebaseSession implements Session {
   private unsub: (() => void)[] = [];
+  /** My messages the server has not confirmed yet, by key; kept in the browser too, so a page closed meanwhile sends them when it is back. */
+  private out = new Map<string, Msg>();
+  /** Those already on their way: what the log shows of each, and whether that carries the server's own time. */
+  private flying = new Map<string, { v: Row | null; exact: boolean }>();
+  private heard = new Set<string>();
+  private cb: (m: Msg) => void = () => {};
+  private skew = 0;
+  /** The second captain has sat down (always so for the guest). */
+  seated = true;
   /**
    * `stranger`: a room from the quick match, between captains who do not know each other (set phrases in bottles,
    * names screened). `foe` is the other captain's uid when this one knows it (a guest knows the host).
@@ -57,22 +74,72 @@ class FirebaseSession implements Session {
   constructor(public code: string, public me: 0 | 1, public seed: number, public mode: Mode, public stranger = false, private foe = '') {}
   private at(path: string) { return ref(db, `rooms/${this.code}/${path}`); }
 
+  private get outKey() { return `tsc:out:${this.code}:${this.me}`; }
+  private keepOut() { try { if (this.out.size) localStorage.setItem(this.outKey, JSON.stringify([...this.out])); else localStorage.removeItem(this.outKey); } catch { /* storage unavailable */ } }
+  now() { return Date.now() + this.skew; }
+
   // Each message is stamped by the server. Push keys follow each sender's own clock, so two
   // computers with different clocks would otherwise replay the log in the wrong order.
-  send(m: Msg) { void push(this.at('log'), { ...JSON.parse(JSON.stringify(m)), uid, ts: serverTimestamp() }); }
+  send(m: Msg) {
+    const key = push(this.at('log')).key!;
+    this.out.set(key, JSON.parse(JSON.stringify(m)));
+    this.keepOut();
+    void this.write(key);
+  }
+  /**
+   * Put one message in the log. The database shows a captain their own message at once, before the server has it; but
+   * the other captain may have got in first (a turn closed while this phone was asleep), and both must read the log in
+   * the same order. So my own message counts only once the server has taken it, in its place.
+   */
+  private async write(key: string) {
+    this.flying.set(key, { v: null, exact: false });
+    const at = this.at(`log/${key}`);
+    try { await set(at, { ...this.out.get(key)!, uid, ts: serverTimestamp() }); this.landed(key); }
+    catch {
+      // Refused because it is already there (sent just before the link broke): that is as good as taken.
+      const v = await get(at).then((s) => s.val() as Row | null, () => null);
+      const f = this.flying.get(key);
+      if (v && f) { f.v = v; this.landed(key); }
+    }
+  }
+  private landed(key: string) {
+    const f = this.flying.get(key);
+    if (!f?.v) return;
+    this.flying.delete(key);
+    this.out.delete(key);
+    this.tell(key, f.v);
+    this.keepOut();
+  }
+  private tell(key: string, v: Row) {
+    if (this.heard.has(key)) return;
+    this.heard.add(key);
+    const { uid: _u, ts, ...rest } = v, m = { ...rest, at: ts } as unknown as Msg;
+    // The database drops empty arrays; put them back.
+    if (m.t === 'move') m.debris ||= [];
+    if (m.t === 'result' || m.t === 'drowned') m.results ||= [];
+    if (m.t === 'reveal') { m.acts ||= []; m.initial ||= []; m.final ||= []; }
+    if (m.t === 'peekResult') m.ships ||= [];
+    this.cb(m);
+  }
 
   listen(cb: (m: Msg) => void, onPresence?: (online: boolean) => void) {
+    this.cb = cb;
     const log = query(this.at('log'), orderByChild('ts'));
-    onChildAdded(log, (snap) => {
-      const { uid: _u, ts: _t, ...m } = snap.val();
-      // The database drops empty arrays; put them back.
-      if (m.t === 'move') m.debris ||= [];
-      if (m.t === 'result' || m.t === 'drowned') m.results ||= [];
-      if (m.t === 'reveal') { m.acts ||= []; m.initial ||= []; m.final ||= []; }
-      if (m.t === 'peekResult') m.ships ||= [];
-      cb(m as Msg);
-    });
-    this.unsub.push(() => off(log));
+    try { for (const [k, m] of JSON.parse(localStorage.getItem(this.outKey) || '[]') as [string, Msg][]) if (!this.out.has(k)) this.out.set(k, m); } catch { /* nothing kept */ }
+    const left = [...this.out.keys()].filter((k) => !this.flying.has(k));
+    this.unsub.push(onChildAdded(log, (snap) => {
+      const key = snap.key!, v = snap.val() as Row, f = this.flying.get(key);
+      if (f) { f.v = v; return; }
+      // Mine from before a reload, and it did arrive.
+      if (this.out.delete(key)) this.keepOut();
+      // One of mine the server took before this one, whose receipt is still on its way.
+      for (const [k, q] of [...this.flying]) if (q.exact && q.v && q.v.ts < v.ts) this.landed(k);
+      this.tell(key, v);
+    }));
+    this.unsub.push(onChildChanged(log, (snap) => { const f = this.flying.get(snap.key!); if (f) { f.v = snap.val() as Row; f.exact = true; } }));
+    // What a page closed too soon left unsent: once the log has been read, whatever is not in it goes now.
+    if (left.length) void get(log).then(() => { for (const k of left) if (this.out.has(k) && !this.flying.has(k)) void this.write(k); }).catch(() => { /* gone */ });
+    this.unsub.push(onValue(ref(db, '.info/serverTimeOffset'), (s) => { this.skew = Number(s.val()) || 0; }));
     // Presence: the server clears it if this browser drops off, and the database reconnects by itself, so it must be
     // written again every time the link comes back. Written only once, a short blip (a phone locking, the wifi
     // hiccuping) left the other captain seeing this one as gone for good while both played on.
@@ -125,6 +192,7 @@ class FirebaseSession implements Session {
    * a day.
    */
   finished() {
+    this.out.clear(); this.keepOut();
     void set(this.at(`done/${this.me}`), true).then(async () => {
       const done = (await get(this.at('done'))).val() || {};
       if (done[0] && done[1]) await update(ref(db), { [`rooms/${this.code}`]: null, [`roomsByAge/${this.code}`]: null });
@@ -166,7 +234,9 @@ export async function createRoom(mode: Mode, invite?: string): Promise<FirebaseS
       // The room's age, kept apart so abandoned rooms can be found without reading any battle.
       await set(ref(db, `roomsByAge/${code}`), serverTimestamp());
       void sweep();
-      return new FirebaseSession(code, 0, seed, mode, !!invite, invite ?? '');
+      const s = new FirebaseSession(code, 0, seed, mode, !!invite, invite ?? '');
+      s.seated = false;
+      return s;
     } catch { /* code taken: try another */ }
   }
   throw new Error('Could not open a room. Try again.');
@@ -180,7 +250,7 @@ export async function joinRoom(code: string): Promise<FirebaseSession> {
   if (!meta) throw new Error('No room with that code, or its battle is over.');
   const mode: Mode = meta.mode === 'convoy' || meta.mode === 'blitz' ? meta.mode : 'classic';
   const stranger = !!meta.invite;
-  if (meta.host === uid) return new FirebaseSession(code, 0, meta.seed, mode, stranger, meta.guest || meta.invite || '');
+  if (meta.host === uid) { const s = new FirebaseSession(code, 0, meta.seed, mode, stranger, meta.guest || meta.invite || ''); s.seated = !!meta.guest; return s; }
   if (meta.invite && meta.invite !== uid) throw new Error('That room is already full.');
   if (!meta.guest) await set(ref(db, `rooms/${code}/meta/guest`), uid).catch(() => { throw new Error('That room is already full.'); });
   else if (meta.guest !== uid) throw new Error('That room is already full.');
