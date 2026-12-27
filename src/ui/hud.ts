@@ -15,7 +15,7 @@ import { FLEETS, N, Role, shipCells } from '../game/rules';
 export type Tool = 'broadside' | 'chain' | 'spy' | Item | 'bindLater' | 'bindSooner' | 'squall' | 'gale' | 'sound' | 'double';
 /** One manoeuvre on the helm bar: `why` says why it cannot be made now. */
 export interface HelmOpt { id: string; icon: string; label: string; key: string; ap: number; ok: boolean; why: string; tip: string }
-export interface HelmState { x: number; y: number; opts: HelmOpt[] }
+export interface HelmState { x: number; y: number; name: string; opts: HelmOpt[] }
 export type Mode = 'fire' | 'sail' | 'turn' | 'power' | 'kraken' | 'pact' | Tool;
 
 /** The two invented captains of the Convoy mode. */
@@ -143,7 +143,7 @@ export interface HudHandlers {
 const small = matchMedia('(max-width: 1000px), (max-height: 480px)');
 
 export class Hud {
-  private root: HTMLElement;
+  protected root: HTMLElement;
   private lever!: SVGGElement;
   private sectors: [SVGPathElement, SVGTextElement][] = [];
   private balls: SVGGElement[] = [];
@@ -159,13 +159,13 @@ export class Hud {
   private round = 0;
   /** Open or close the battle's log (set up in the constructor). */
   toggleLog: (open?: boolean) => void = () => {};
-  private sealHelp = '';
-  private maelHelp = '';
+  protected sealHelp = '';
+  protected maelHelp = '';
   private muted = false;
   private qualityPref = 'auto';
-  private q = <T extends Element>(s: string) => this.root.querySelector(s) as T;
+  protected q = <T extends Element>(s: string) => this.root.querySelector(s) as T;
 
-  constructor(private on: HudHandlers) {
+  constructor(protected on: HudHandlers) {
     this.root = document.getElementById('hud')!;
     this.root.innerHTML = `
       <header class="rail top">
@@ -584,8 +584,8 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     tip.style.top = Math.min(innerHeight - tip.offsetHeight - 8, y + 18) + 'px';
   }
 
-  private windTo: number | null = 0;
-  private windHelp = '';
+  protected windTo: number | null = 0;
+  protected windHelp = '';
   /**
    * The needle swings to the wind with a little overshoot, then trembles: small quick shivers and, now and then, a
    * gust that pushes it wider. In a calm it wanders slowly with no heading.
@@ -801,7 +801,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     if (l.hidden) return;
     l.hidden = true; this.onLetterRead();
   }
-  private placeLetter() {
+  protected placeLetter() {
     const l = this.q<HTMLElement>('#letter');
     if (l.hidden) return;
     const by = this.q<HTMLElement>(small.matches ? '.capMedal.foe' : '.card.right').getBoundingClientRect();
@@ -1175,7 +1175,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
   aim(arrow: string) { const b = this.q<HTMLElement>('#aimBtn'); b.hidden = !arrow; b.querySelector('b')!.textContent = arrow; }
 
   /** On small screens the hand shrinks until it fits beside the hourglass. */
-  private fitHand() {
+  protected fitHand() {
     const belt = this.q<HTMLElement>('#belt'), cards = belt.querySelectorAll<HTMLElement>('.ocard'), n = cards.length;
     if (!small.matches || !n) { belt.style.removeProperty('--belt-s'); return; }
     const w = cards[0].offsetWidth || 101, full = w + (n - 1) * (w - 16 - Math.max(0, n - 6) * 8) + 24, low = innerHeight <= 480;

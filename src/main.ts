@@ -11,16 +11,22 @@ import { QuickMatch, createRoom, firebaseConfigured, joinRoom, quickMatch } from
 import { LocalSession, Session } from './net/session';
 import { Cell, Ghost, Highlight, SeaScene } from './render/scene';
 import { Sfx } from './ui/audio';
-import { getLang, startI18n, tr } from './ui/i18n';
+import { getLang, startI18n, touchWords, tr } from './ui/i18n';
 import { boot } from './ui/boot';
 import { installErrorReporting } from './net/errors';
 import { PAL, setColourBlind } from './ui/palette';
 import { Tutorial } from './ui/tutorial';
 import { setCursorRotation } from './ui/cursors';
-import { HelmOpt, Hud, Mode } from './ui/hud';
+import { HelmOpt, Hud, HudHandlers, Mode } from './ui/hud';
+import { Table, tableKind } from './ui/table';
+import { atOnce } from './ui/aiming';
+import type { TouchPlay } from './ui/mobile/play';
 import { Lobby } from './ui/lobby';
 
 const INK = 0x0d0b08, FOG = 0xcfc4a8;
+// The desk, or the phone's table (?ui=mobile).
+const mobile = tableKind() === 'mobile';
+if (mobile) touchWords();
 // Spanish or English, chosen in Settings (or from the browser's language at first).
 startI18n();
 void boot();
@@ -71,7 +77,7 @@ const HINTS: Record<string, string> = {
   current: 'Sea Current — click towards the side of your chart the fleet should drift to.',
 };
 
-const hud = new Hud({
+const handlers: HudHandlers = {
   mode: (m) => { sfx.play('click'); setMode(m); },
   mute: () => sfx.toggle(),
   quality: (q) => scene.setQuality(q),
@@ -96,12 +102,12 @@ const hud = new Hud({
   tutorial: () => { Tutorial.reset(); if (session instanceof LocalSession) { tutorial.start(c); refresh(); } else hud.log('The tutorial will guide your next battle against the machine.'); },
   note: (text) => { if (!c.note(text)) hud.log('One bottle a turn: yours is already cast.', 'bad'); },
   letterRead: () => scene.clearBottles(),
-  buy: (item) => { if (c.buy(item)) setMode(item === 'winds' ? mode : item); },
+  buy: (item) => { if (c.buy(item) && !mobile) setMode(item === 'winds' ? mode : item); },
   endTurn: () => void endMyTurn(),
   shuffle: () => { if (canPlace()) { c.ships = randomFleet(Math.random, c.role); selected = lifted = null; refresh(); } },
   rotate: rotateLifted,
   turnAim: () => turnAim(),
-  ready: () => { if (!canPlace() || lifted) return; if (!legalPlacement(c.ships)) hud.log('The merchantman must start in the Colony: columns A to C.', 'bad'); else void c.ready(); },
+  ready: () => { if (mobile && lifted) setDown(); if (!canPlace() || lifted) return; if (!legalPlacement(c.ships)) hud.log('The merchantman must start in the Colony: columns A to C.', 'bad'); else void c.ready(); },
   leave,
   // The other captain has been gone too long: take the battle.
   claim: () => { if (session?.code && !foeOnline && c.claimForfeit()) hud.log('You claim the battle: the other captain has left the sea.', 'good'); },
@@ -118,7 +124,31 @@ const hud = new Hud({
     if (session?.code) { void session.askRematch?.(); return; }
     if (!lastBot) return; const b = lastBot; leave(); void start(new LocalSession(b.mode, 700, Math.random, true), b.name);
   },
-});
+};
+/** The phone's table, with its controller; null on the desk. Its code is only fetched where it is used. */
+let touch: TouchPlay | null = null;
+const hud: Table = mobile ? await layMobile() : new Hud(handlers);
+async function layMobile(): Promise<Table> {
+  const [{ MobileHud }, { TouchPlay }] = await Promise.all([import('./ui/mobile/hud'), import('./ui/mobile/play')]);
+  const h = new MobileHud(handlers);
+  touch = new TouchPlay({
+    client: () => (session ? c : null), mode: () => mode, selected: () => selected, busy: () => busy,
+    setMode: (m) => setMode(m), act: (cell) => battleClick(cell), point: (cell) => { hover = cell; },
+    deselect: () => { if (c?.pub.phase === 'battle') { selected = null; preview = null; } },
+    sailTo: (cell) => {
+      const t = steering() ? sailTargets(selected!).find((q) => q.cell.x === cell.x && q.cell.y === cell.y) : undefined;
+      if (t) steerTo(t.delta, t.steps);
+      return !!t;
+    },
+    arrow: () => aimArrow(), heading: (cell) => currentDir(cell.x, cell.y),
+    canPlace: () => canPlace(), lifted: () => !!lifted,
+    lift: (cell) => { placementClick(cell); return !!lifted; },
+    carry: (cell) => { hover = cell; moveLifted(cell); refresh(); },
+    drop: () => setDown(),
+    refresh: () => refresh(),
+  }, h, scene, canvas);
+  return h;
+}
 let lastBot: { name: string; mode: Session['mode'] } | null = null;
 /** The quick match under way, if any. */
 let seeking: QuickMatch | null = null;
@@ -171,7 +201,7 @@ const tutorial = new Tutorial((side) => {
   const pts = [[0, 0], [N - 1, 0], [0, N - 1], [N - 1, N - 1]].map(([x, y]) => scene.screen({ side, x, y }));
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x = Math.min(...xs) - 20, y = Math.min(...ys) - 20;
   return { x, y, w: Math.max(...xs) + 20 - x, h: Math.max(...ys) + 20 - y };
-}, () => hud.heralding || !!document.querySelector('.cmdModal') || !session);
+}, () => hud.heralding || !!document.querySelector('#hud.m-panel, #hud.m-helm, #hud[data-sheet]') || !!document.querySelector('.cmdModal') || !session);
 // The note also follows what changes between redraws (the turn ribbon passing, a card rising).
 setInterval(() => { if (session && tutorial.active) tutorial.update(c); }, 400);
 const lobby = new Lobby({
@@ -238,7 +268,7 @@ async function start(s: Session, name: string) {
   try { snap = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch { /* ignore */ }
   if (snap) c.restore(snap);
   mode = 'fire'; selected = lifted = null; busy = false; queue.length = 0; foeOnline = true; flying.clear();
-  scene.reset();
+  scene.reset(); touch?.reset();
   seen.storm = seen.tide = seen.ring = 0; seen.seals = -1;
   hud.clearLog();
   hud.log(s.code ? `Room ${s.code}. Arrange your fleet, then turn the capstan.` : 'Arrange your fleet, then turn the capstan.');
@@ -354,6 +384,7 @@ async function drain() {
   while (queue.length) {
     const m = queue.shift()!;
     const mine = m.by === c.me;
+    await touch?.follow(m, mine);
     if (m.t === 'kraken') { sfx.play('roar'); refresh(); await wait(1300); }
     // A bottle drifts across; one that reaches my waters unrolls its letter when it lands.
     if (m.t === 'note') {
@@ -527,6 +558,7 @@ const myTurn = () => !!session && c.can() && !busy;
 
 /** Which way a card that strikes in a line will lie: the R key, or the button on small screens. */
 function turnAim() { if (mode === 'double') dblDir = (dblDir + 1) % 4; else aimDir = aimDir === 'h' ? 'v' : 'h'; refresh(); }
+const aimArrow = () => (!myTurn() ? '' : mode === 'double' ? '→↓←↑'[dblDir] : ['broadside', 'fireship', 'sound'].includes(mode) ? (aimDir === 'h' ? '↔' : '↕') : '');
 function setMode(m: Mode) {
   if (m === 'power') { c.power(); return; }
   if (m === 'winds') { c.winds(); return; }
@@ -702,7 +734,8 @@ function refresh() {
   soundtrack();
   if (!session) return;
   refreshHud();
-  hud.aim(!myTurn() ? '' : mode === 'double' ? '→↓←↑'[dblDir] : ['broadside', 'fireship', 'sound'].includes(mode) ? (aimDir === 'h' ? '↔' : '↕') : '');
+  hud.aim(aimArrow());
+  touch?.sync();
   tutorial.update(c);
   const invalid = !!lifted && (!fits(c.ships, selected!, selected!.id) || !legalPlacement(c.ships));
   const convoy = c.role === 'classic' ? undefined : { side: c.role === 'admiral' ? 'own' as const : 'enemy' as const, zone: c.role === 'admiral' && c.pub.phase === 'placement' };
@@ -724,6 +757,8 @@ function refresh() {
   if (lifted && selected) for (const [x, y] of shipCells(selected)) if (inBoard(x, y)) hl.push({ side: 'own', x, y, color: invalid ? PAL.wax : 0xfff4d6, opacity: invalid ? 0.5 : 0.6 });
   if (myTurn() && hover) {
     const { side, x, y } = hover;
+    // On the phone the finger hides the square: its row and column show where the sight lies.
+    if (touch && !['squall', 'current', 'gale', 'pact'].includes(mode)) for (let k = 0; k < N; k++) { if (k !== x) hl.push({ side, x: k, y, color: PAL.amber, opacity: 0.26 }); if (k !== y) hl.push({ side, x, y: k, color: PAL.amber, opacity: 0.26 }); }
     if (side === 'enemy') {
       // Drowned water cannot be fired on: the square shows dark instead of red.
       if (mode === 'fire' || mode === 'chain') hl.push({ ...hover, color: afloat(c.pub, x, y) ? PAL.wax : INK, opacity: 0.55 });
@@ -770,7 +805,7 @@ function refresh() {
   // The helm bar beside the selected ship, and the way to take back a move.
   if (steering()) {
     const [mx, my] = shipCells(selected!)[Math.floor(selected!.len / 2)], at = scene.screen({ side: 'own', x: mx, y: my });
-    hud.helmBar({ x: at.x, y: at.y, opts: helmOpts(selected!) }, { pick: (id) => steer(id as Helm), hover: (id) => { preview = id as Helm | null; refresh(); } });
+    hud.helmBar({ x: at.x, y: at.y, name: selected!.cls, opts: helmOpts(selected!) }, { pick: (id) => steer(id as Helm), hover: (id) => { preview = id as Helm | null; refresh(); } });
   } else { preview = null; hud.helmBar(null); }
   hud.undoButton(c.pub.phase === 'battle' && c.canUndo(), undoMove);
 }
@@ -790,6 +825,13 @@ function rotateLifted() {
   selected.rev = h >= 2;
   if (hover) moveLifted(hover);
   refresh();
+}
+/** Set the lifted ship down where she is, if she may lie there. */
+function setDown() {
+  const ok = !!lifted && !!selected && fits(c.ships, selected, selected.id) && legalPlacement(c.ships);
+  if (ok) selected = lifted = null;
+  refresh();
+  return ok;
 }
 function placementClick(cell: Cell) {
   if (cell.side !== 'own' || !canPlace()) return;
@@ -877,8 +919,11 @@ function pointerFor() {
 function headwind(s: Ship) { return !s.sunk && (becalmed(s, c.pub.wind) ?? '').includes('into the wind'); }
 
 /* ---------- input ---------- */
+/** On the desk a click on the charts is an order (the phone aims first: see ui/mobile/play.ts). */
+const aim = atOnce(battleClick);
+// The phone's table has no pointer to follow, only touches.
 canvas.addEventListener('pointermove', (e) => {
-  if (!session) return;
+  if (!session || touch) return;
   const cell = scene.pick(e);
   if (cell?.side === hover?.side && cell?.x === hover?.x && cell?.y === hover?.y) return;
   hover = cell;
@@ -888,6 +933,7 @@ canvas.addEventListener('pointermove', (e) => {
 /** A small note beside the pointer explaining the flotsam on a square. */
 const tip = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'tip', hidden: true }));
 canvas.addEventListener('pointermove', (e) => {
+  if (touch) return;
   const t = session && hover && c.pub.phase !== 'over' ? c.pub.treasures.find((q) => q.side === c.me && hover!.side === 'own' && q.x === hover!.x && q.y === hover!.y) : undefined;
   tip.hidden = !t;
   // Over one of your own ships (and no flotsam there): her name, state and speciality.
@@ -905,7 +951,7 @@ canvas.addEventListener('pointerleave', () => { tip.hidden = true; hud.shipTip(n
 // Right-click on one of your ships offers the other manoeuvre beside her: Turn while sailing, Sail while turning.
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  if (!session || c.pub.phase !== 'battle' || !myTurn()) return;
+  if (!session || touch || c.pub.phase !== 'battle' || !myTurn()) return;
   const cell = scene.pick(e);
   const at = cell && cell.side === 'own' ? shipAt(c.ships, cell.x, cell.y) : null;
   if (!at || at.ship.sunk) { hud.shipMenu(null); return; }
@@ -916,7 +962,7 @@ canvas.addEventListener('contextmenu', (e) => {
 });
 canvas.addEventListener('pointerdown', (e) => { if (e.button === 0) hud.shipMenu(null); });
 canvas.addEventListener('click', (e) => {
-  if (!session || e.button !== 0) return;
+  if (!session || touch || e.button !== 0) return;
   const cell = scene.pick(e);
   if (!cell) return;
   hover = cell;
@@ -924,7 +970,7 @@ canvas.addEventListener('click', (e) => {
   else if (c.pub.phase === 'battle') {
     // A special card that did something flies from the hand to where it was played.
     const m = mode, sent = c.sent, card = ['fire', 'sail', 'turn'].includes(m) ? null : hud.snapCard(m);
-    battleClick(cell);
+    aim.tap(cell);
     if (card && c.sent > sent) hud.flyCard(card, e.clientX, e.clientY);
   }
 });

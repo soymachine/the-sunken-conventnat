@@ -65,6 +65,16 @@ Medido con un iPhone 13 y un Android pequeño (360×640) emulados:
 
 La fase 0 es la clave: sin ella habría dos copias de la lógica, y cada carta nueva se programaría dos veces.
 
+### Estado
+
+**Hechas las fases 0 y 1.** La mesa móvil se abre con `?ui=mobile` (`?ui=desktop` vuelve); mientras no estén las fases 2 y 3, el móvil sigue recibiendo la de siempre.
+
+- `src/ui/table.ts`: lo que toda mesa debe ofrecer a `main.ts`, y qué mesa se abre.
+- `src/ui/aiming.ts`: del toque a la orden. En el escritorio, al momento; en el móvil, apuntar y confirmar.
+- `src/ui/mobile/hud.ts` y `mobile.css`: la mesa móvil. Reutiliza las piezas que rellena `Hud`, así que una carta nueva sale en las dos.
+- `src/ui/mobile/play.ts`: qué tablero se ve, qué carta está abierta, a qué se apunta.
+- `src/ui/i18n.ts` (`TOUCH`): cambia «haz clic» y «pulsa R» por las palabras del móvil, en los dos idiomas.
+
 ### Qué se comparte
 
 | Se comparte | Es propio de cada mesa |

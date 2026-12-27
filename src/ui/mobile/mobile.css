@@ -1,0 +1,162 @@
+/* The phone's table (?ui=mobile). Everything here hangs from html.mob, so the desk never sees it. The pieces are the
+   desk's own (see mobile/hud.ts); this undoes their places there and lays them out for a thumb. Controls are at
+   least 44 px in both ways and no text is under 12 px. */
+html.mob { --m-top: 52px; --m-strip: 45px; --m-tabs: 46px; --m-hand: 150px; --m-in-t: env(safe-area-inset-top, 0px); --m-in-b: env(safe-area-inset-bottom, 0px);
+  --m-wood: linear-gradient(rgba(255, 214, 150, .08), transparent 35%, rgba(13, 11, 8, .45)), url('/ui/wood.jpg') center / 512px repeat, #3b2a18; }
+html.mob, html.mob body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+html.mob #hud { display: flex; flex-direction: column; padding: var(--m-in-t) 0 0; box-sizing: border-box; }
+html.mob #hud > .rail, html.mob #hud .portrait, html.mob #hud .capMedal.foe, html.mob #hud #aimBtn, html.mob #hud .helmBar, html.mob #hud .shipMenu, html.mob #hud .shopTip,
+html.mob #hud .turnRow .rule, html.mob #hud .ocard .key, html.mob #hud .cardTip { display: none !important; }
+html.mob #hud button { touch-action: manipulation; }
+
+/* ---------- the bar ---------- */
+html.mob #hud .mTop { position: relative; z-index: 6; flex: none; height: var(--m-top); display: flex; align-items: center; gap: 8px; padding: 0 4px 0 6px; background: var(--m-wood); border-bottom: 2px solid var(--brass); }
+html.mob #hud .capMedal.mine { display: grid; place-items: center; position: static; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid var(--brass); background: #1d2a2c center / cover no-repeat; color: var(--amber); font-size: 20px; }
+html.mob #hud .capMedal.mine.face { font-size: 0; }
+html.mob #hud .turnRow { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0 0 6px; width: auto; }
+html.mob #hud #turnTitle { font: 700 15px/1.1 var(--label); letter-spacing: .06em; text-transform: uppercase; color: var(--amber); white-space: nowrap; min-width: 0; }
+html.mob #hud #turnSub { font: 600 12px/1.1 var(--label); letter-spacing: .06em; color: var(--parch); text-transform: none; min-width: 0; margin: 0; }
+html.mob #hud .mTop .clock { position: absolute; left: 0; right: 0; bottom: -2px; width: 100%; height: 4px; margin: 0; background: rgba(13, 11, 8, .8); border: 0; }
+html.mob #hud .mTop .clock i { position: absolute; left: 0; top: 0; bottom: 0; height: 4px; }
+html.mob #hud .mTop .clock b { position: absolute; left: 134px; bottom: 9px; font: 700 13px/1 var(--label); color: var(--parch); }
+html.mob #hud .mTop .clock.low b { color: #ff9a76; }
+html.mob #hud .apSeals { display: flex; flex-direction: row; gap: 4px; padding: 0; flex: none; }
+html.mob #hud .apSeals i { width: 26px; height: 26px; }
+html.mob #hud .mMenuBtn { flex: none; width: 44px; height: 44px; background: none; border: 0; color: var(--amber); font: 700 28px/1 var(--label); cursor: pointer; }
+
+/* ---------- the strip: the fleet of the chart in view, the wind, the maelstrom, the purse ---------- */
+html.mob #hud .mStrip { position: relative; z-index: 5; flex: none; height: var(--m-strip); display: flex; align-items: stretch; background: rgba(13, 11, 8, .82); border-bottom: 1px solid rgba(176, 141, 60, .5); }
+html.mob #hud .mStrip > button { background: none; border: 0; padding: 0; color: var(--parch); cursor: pointer; }
+html.mob #hud .mFleet { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; padding: 0 0 0 10px !important; overflow: hidden; }
+html.mob #hud .mFleet small { font: 600 12px/1 var(--label); color: var(--muted); }
+html.mob #hud .mFleet span { display: flex; gap: 6px; }
+html.mob #hud .mFleet u { display: flex; gap: 1px; text-decoration: none; }
+html.mob #hud .mFleet u i { width: 7px; height: 9px; background: var(--parch); border-radius: 1px; }
+html.mob #hud .mFleet u i.hit { background: #c0452a; } html.mob #hud .mFleet u i.flood { background: #4b8f9b; } html.mob #hud .mFleet u.sunk { opacity: .5; }
+html.mob #hud .mChip { flex: none; min-width: 46px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 5px !important; border-left: 1px solid rgba(176, 141, 60, .3) !important; font: 700 12px/1 var(--label); }
+html.mob #hud .mChip svg { width: 18px; height: 18px; color: var(--amber); transition: transform .6s; }
+html.mob #hud .mChip b, html.mob #hud .mChip #gold { font: 700 13px/1 var(--label); color: var(--parch); position: relative; }
+html.mob #hud .mChip.calm svg { opacity: .3; } html.mob #hud .mChip.soon b, html.mob #hud .mChip.soon svg { color: #ff9a76; }
+html.mob #hud .mChip .plus { position: absolute; right: 2px; top: 0; font: 700 13px/1 var(--label); color: #ffd27a; animation: mPlus 1.4s ease-out forwards !important; }
+@keyframes mPlus { 0% { opacity: 1; translate: 0 6px; } 100% { opacity: 0; translate: 0 -8px; } }
+html.mob #hud .mChip { position: relative; }
+html.mob #hud .toast { position: absolute !important; z-index: 7; display: none; left: 0; right: 0; top: 0; bottom: auto; min-height: 44px; width: auto; max-width: none; margin: 0; padding: 6px 12px; box-sizing: border-box; align-items: center; justify-content: center; text-align: center; transform: none; white-space: normal; font: italic 15px/1.2 var(--body); color: var(--parch); background: #17110a; border: 0; border-bottom: 1px solid var(--brass); border-radius: 0; animation: none; }
+html.mob #hud .toast.show { display: flex; animation: mToast 4.5s ease-out forwards; }
+html.mob #hud .toast.good { color: var(--amber); } html.mob #hud .toast.bad { color: #ff9a76; }
+@keyframes mToast { 0% { opacity: 0; } 6%, 85% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---------- the chart ---------- */
+html.mob #hud .mStage { flex: 1; min-height: 0; pointer-events: none; }
+html.mob #hud .mReticle { position: fixed; z-index: 3; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+html.mob #hud .mReticle::before { content: ''; position: absolute; width: calc(var(--c) * 1.25); height: calc(var(--c) * 1.25); left: calc(var(--c) * -.625); top: calc(var(--c) * -.625); box-sizing: border-box; border: 2.5px solid #fff3d2; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(13, 11, 8, .75), inset 0 0 0 1.5px rgba(13, 11, 8, .6); }
+html.mob #hud .mReticle b { position: absolute; left: 0; bottom: calc(var(--c) * .8); transform: translateX(-50%); padding: 4px 10px; font: 700 17px/1.1 var(--label); white-space: nowrap; color: #2b1a0b; background: var(--parch); border: 1px solid var(--brass); border-radius: 4px; box-shadow: 0 4px 10px rgba(0, 0, 0, .5); }
+html.mob #hud .mReticle.below b { bottom: auto; top: calc(var(--c) * .8); }
+html.mob #hud .mMap { position: absolute; z-index: 3; right: 8px; top: calc(var(--m-in-t) + var(--m-top) + var(--m-strip) + 8px); width: 72px; height: 72px; background: rgba(12, 26, 30, .95); border: 1.5px solid var(--brass); border-radius: 3px; pointer-events: none; }
+html.mob #hud .mMap.atLeft { right: auto; left: 8px; }
+html.mob .chartTag { font-size: 12px; }
+
+/* ---------- the bottom: the tabs, and the hand, the open card or the helm ---------- */
+html.mob #hud .mBottom { display: flex; flex-direction: column; position: relative; z-index: 4; flex: none; height: calc(var(--m-tabs) + var(--m-hand) + var(--m-in-b)); padding-bottom: var(--m-in-b); box-sizing: border-box; background: var(--m-wood); border-top: 2px solid var(--brass); }
+html.mob #hud .mTabs { flex: none; display: flex; height: var(--m-tabs); }
+html.mob #hud .mTabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; border: 0; cursor: pointer; font: 700 13px/1 var(--label); letter-spacing: .03em; color: var(--parch); background: rgba(13, 11, 8, .62); }
+html.mob #hud .mTabs button i { font-style: normal; font-size: 16px; }
+html.mob #hud .mTabs button[aria-selected=true] { color: #2b1a0b; background: var(--parch); box-shadow: inset 0 -3px 0 var(--wax); }
+html.mob #hud .mSay { flex: none; position: relative; height: 28px; padding: 0 12px; display: flex; align-items: center; }
+html.mob #hud .mSay > * { flex: 1; margin: 0; font: italic 13.5px/1.1 var(--body); color: var(--parch); max-height: 30px; overflow: hidden; text-align: center; }
+html.mob #hud .mSay #turnWx { color: #f0b48e; font-style: normal; } html.mob #hud .mSay > *:empty, html.mob #hud .mSay #hint:empty, html.mob #hud .mSay #turnWx:not(:empty) ~ #hint:not(.urgent) { display: none; }
+html.mob #hud .mSay:has(#hint.urgent) #turnWx { display: none; } html.mob #hud .mSay #hint.urgent { color: #ffd27a; }
+html.mob #hud[data-phase=placement] .mSay { height: 40px; } html.mob #hud[data-phase=placement] .mSay > * { max-height: 36px; font-size: 14.5px; }
+html.mob #hud .mSay #hint { display: block; }
+html.mob #hud[data-phase=placement] .apSeals, html.mob #hud[data-phase=placement] #hint, html.mob #hud:not([data-phase=placement]) #placeHint { display: none; }
+html.mob #hud .undoBtn { display: none; }
+html.mob #hud.m-undo .undoBtn { display: flex; position: absolute; left: auto; right: 8px; bottom: calc(100% + var(--m-tabs) + 10px); max-height: none; height: 46px; padding: 0 14px; font: 700 13px var(--label); color: var(--ink); overflow: visible; }
+html.mob #hud .mHand { flex: 1; min-height: 0; display: flex; }
+html.mob #hud .belt { position: static; flex: 1; min-width: 0; width: auto; scale: none; display: flex; flex-wrap: nowrap; justify-content: flex-start; gap: 6px; padding: 9px 8px 0; margin: 0; overflow-x: auto; overflow-y: hidden; pointer-events: auto; scrollbar-width: none; overscroll-behavior-x: contain; animation: none; }
+html.mob #hud .belt::-webkit-scrollbar { display: none; }
+html.mob #hud .belt .ocard { flex: none; width: 74px; height: 106px; margin: 0; transform: none !important; touch-action: pan-x; }
+html.mob #hud .belt .ocard::after { display: none; }
+html.mob #hud .ocard .nm { font-size: 12px; line-height: 1; letter-spacing: 0; top: 74%; left: 3%; right: 3%; text-transform: none; font-family: var(--body); font-weight: 400; }
+html.mob #hud .ocard .art { height: 70%; }
+html.mob #hud .ocard .cost { width: 24px; height: 24px; font-size: 13px; top: -7px; right: -4px; }
+html.mob #hud .ocard .many { font-size: 13px; top: 4%; right: auto; left: 6%; width: 24px; background: var(--parch); border-radius: 3px; }
+html.mob #hud .glass { flex: none; width: 76px; justify-content: center; gap: 2px; padding: 0; border-left: 1px solid rgba(176, 141, 60, .35); }
+html.mob #hud .glass img { height: 76px; } html.mob #hud .glass span { font: 700 12px/1.05 var(--label); letter-spacing: 0; text-transform: none; text-align: center; }
+html.mob #hud .glass::before { display: none; }
+html.mob #hud.foeTurn .belt { opacity: .6; }
+
+html.mob #hud.m-panel .mTabs, html.mob #hud.m-panel .mSay, html.mob #hud.m-panel .mHand, html.mob #hud.m-helm .mTabs, html.mob #hud.m-helm .mSay > :not(.undoBtn), html.mob #hud.m-helm .mSay, html.mob #hud.m-helm .mHand { display: none; }
+html.mob #hud .mPanel:not([hidden]), html.mob #hud .mHelm:not([hidden]) { display: flex; flex-direction: column; height: 100%; padding: 10px 12px; gap: 8px; box-sizing: border-box; pointer-events: auto; }
+html.mob #hud .mCard { flex: 1; min-height: 0; display: flex; gap: 12px; }
+html.mob #hud .mCard .art { flex: none; width: 74px; height: 100px; border: 1.5px solid var(--brass); border-radius: 5px; background: #1d140b center / cover no-repeat; }
+html.mob #hud .mCard > div { flex: 1; min-width: 0; overflow-y: auto; }
+html.mob #hud .mCard h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: 700 15px/1.15 var(--label); letter-spacing: .04em; color: var(--amber); }
+html.mob #hud .mCard .cost, html.mob #hud .mHelm .cost { flex: none; width: 26px; height: 26px; display: grid; place-items: center; font: 700 13px var(--label); font-style: normal; color: #f3e6c4; background: url('/ui/ap_seal.webp') center / contain no-repeat; }
+html.mob #hud .mCard p { margin: 0 0 4px; font: 400 15.5px/1.25 var(--body); color: var(--parch); }
+html.mob #hud .mCard p.why { color: #ff9a76; font-style: italic; }
+html.mob #hud .mBtns { flex: none; display: flex; gap: 10px; }
+html.mob #hud .mBtns .plaque, html.mob #hud .mSide .plaque { min-height: 52px; padding: 0 12px; font-size: 14px; letter-spacing: .05em; }
+html.mob #hud .mBtns .plaque { flex: 1; } html.mob #hud .mBtns .mTurn { flex: none; width: 60px; font-size: 24px; } html.mob #hud .mBtns .mGo { flex: 1.7; font-size: 18px; }
+html.mob #hud .mGo:not(:disabled) { color: #fff3d2; background: radial-gradient(circle at 35% 20%, #c0563c, var(--wax) 60%, #5a1c0e); }
+html.mob #hud .mGo:disabled { opacity: .45; }
+
+/* The helm: the orders lie as the ship moves. */
+html.mob #hud .mHelm:not([hidden]) { display: grid; grid-template-columns: 1fr 96px; grid-template-rows: 20px 1fr; gap: 6px 12px; padding: 8px 12px; }
+html.mob #hud .mWho { grid-column: 1 / -1; font: 700 15px/1.2 var(--label); color: var(--amber); }
+html.mob #hud .mPad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 8px; grid-template-areas: 'left ahead right' 'about astern astern'; }
+html.mob #hud .mPad button { position: relative; min-height: 48px; padding: 4px; cursor: pointer; display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--ink); background: var(--parch); border: 1px solid var(--brass); border-radius: 6px; font: 700 12px/1 var(--label); }
+html.mob #hud .mPad button b { font: 400 24px/1 var(--label); color: var(--wax); }
+html.mob #hud .mPad button[aria-disabled=true] { opacity: .42; }
+html.mob #hud .mPad .cost { position: absolute; top: -6px; right: -4px; }
+html.mob #hud .mPad [data-helm=left] { grid-area: left; } html.mob #hud .mPad [data-helm=right] { grid-area: right; } html.mob #hud .mPad [data-helm=ahead] { grid-area: ahead; } html.mob #hud .mPad [data-helm=astern] { grid-area: astern; } html.mob #hud .mPad [data-helm=about] { grid-area: about; }
+html.mob #hud .mSide { display: flex; flex-direction: column; gap: 8px; }
+html.mob #hud .mSide .plaque { flex: 1; padding: 0 6px; font-size: 13px; letter-spacing: 0; } html.mob #hud:not(.m-undo) .mSide [data-do=undo] { visibility: hidden; }
+html.mob #hud.m-helm .undoBtn, html.mob #hud.m-panel .undoBtn { display: none; }
+
+/* Before the battle: turn the ship, and ready. */
+html.mob #hud .placing { display: none; }
+html.mob #hud[data-phase=placement] .placing { display: flex; align-items: center; justify-content: space-around; flex: 1; min-height: 0; height: auto; padding: 0; position: static; transform: none; }
+html.mob #hud[data-phase=placement] .mTabs button[data-side=enemy] { opacity: .45; } html.mob #hud[data-phase=placement] .mHand { display: none; }
+html.mob #hud #spinShip { display: inline-block; position: static; min-height: 50px; font-size: 13px; padding: 0 18px; }
+html.mob #hud .capstan img { width: 74px; height: 74px; } html.mob #hud .capstan span { display: block; font-size: 13px; }
+
+/* ---------- sheets ---------- */
+html.mob #hud .mShade { position: fixed; inset: 0; z-index: 27; background: rgba(8, 6, 4, .6); pointer-events: auto; }
+html.mob #hud .card.left, html.mob #hud .card.right, html.mob #hud .shopPop, html.mob #hud .mSheet, html.mob #hud .menu, html.mob #hud .logPanel, html.mob #hud .compose {
+  position: fixed !important; z-index: 28; inset: auto 0 0 0 !important; width: 100% !important; max-width: 520px !important; margin: 0 auto !important; max-height: 78% !important; overflow-y: auto; box-sizing: border-box; padding: 20px 22px calc(20px + var(--m-in-b)) !important; transform: none; overscroll-behavior: contain; touch-action: pan-y; animation: mSheet .22s ease-out; }
+@keyframes mSheet { from { translate: 0 40px; opacity: 0; } }
+html.mob #hud .card.left, html.mob #hud .card.right { display: none; }
+html.mob #hud[data-sheet=mine] .card.left, html.mob #hud[data-sheet=foe] .card.right { display: block; }
+html.mob #hud .mClose { position: sticky; float: right; top: 0; right: 0; z-index: 2; width: 44px; height: 44px; margin: -8px -8px 0 0; background: none; border: 0; font: 700 26px/1 var(--label); color: var(--wax); cursor: pointer; }
+html.mob #hud .card h2 { font-size: 14px; } html.mob #hud .card p { font-size: 15.5px; line-height: 1.3; }
+html.mob #hud .card .meta, html.mob #hud .card .howto, html.mob #hud .card .howto em, html.mob #hud .menu .opt, html.mob #hud .menu .seg button, html.mob #hud .menu .vols label, html.mob #hud .compose .count, html.mob #hud .card .seals span { font-size: 12.5px !important; letter-spacing: .04em; }
+html.mob #hud .menu .seg button { min-height: 44px; } html.mob #hud .menu .howRow { min-height: 46px; } html.mob #hud .menu .vols label { min-height: 40px; } html.mob #hud .menu .legalLinks a { display: inline-block; padding: 12px 4px; font-size: 14px; }
+html.mob #hud .card.left .money { display: none; }
+html.mob #hud .card.left .objective { position: static; transform: none; display: flex; flex-wrap: wrap; gap: 6px 14px; background: none; border: 0; padding: 0 0 10px; }
+html.mob #hud .card.left .objective > span { color: var(--ink); font: 400 15px var(--body); } html.mob #hud .card.left .objective b { font-size: 12.5px; color: var(--wax); }
+html.mob #hud .card .myCmd span { font-size: 13px; } html.mob #hud .card .myCmd b { font-size: 15px; }
+html.mob #hud #fleet, html.mob #hud #foeFleet { display: block; margin: 0; min-height: 0; } html.mob #hud .card.left > h2:last-of-type { margin-top: 14px; }
+html.mob #hud #fleet li, html.mob #hud #foeFleet li { width: auto; margin: 0; opacity: 1; display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: start; padding: 8px 0; border-top: 1px solid rgba(13, 11, 8, .15); }
+html.mob #hud #fleet li b, html.mob #hud #foeFleet li b { font: 700 13.5px var(--label); } html.mob #hud #fleet li em, html.mob #hud #foeFleet li em { font-size: 14px; color: var(--wax); } html.mob #hud #fleet li p, html.mob #hud #foeFleet li p { margin: 2px 0 0; font-size: 14.5px; }
+html.mob #hud #fleet li.sunk div, html.mob #hud #foeFleet li.sunk div { text-decoration: line-through; opacity: .6; }
+html.mob #hud #shop button { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 12px; width: 100%; min-height: 48px; padding: 9px 4px; text-align: left; }
+html.mob #hud #shop button.off { opacity: 1; filter: none; } html.mob #hud #shop button.off > :is(span, em, b) { opacity: .55; } html.mob #hud #shop button.off p:not(.why) { opacity: .75; }
+html.mob #hud #shop button > span { font-size: 17px; } html.mob #hud #shop button em { font-size: 13px; } html.mob #hud #shop button b { font-size: 15px; }
+html.mob #hud #shop button p { grid-column: 1 / -1; margin: 0; font: 400 14.5px/1.25 var(--body); color: #3a2a18; letter-spacing: 0; text-transform: none; } html.mob #hud #shop button p.why { color: var(--wax); font-style: italic; }
+html.mob #hud .mMenu > button:not(.mClose):is(#menuBtn, #howBtn, #logBtn, #quitBtn, #noteBtn) { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 50px; margin: 8px 0 0; padding: 0 14px; position: static; font: 700 15px var(--label); letter-spacing: .04em; text-transform: none; color: var(--ink); background: rgba(255, 250, 232, .35); border: 1px solid rgba(13, 11, 8, .35); border-radius: 5px; }
+html.mob #hud .mMenu > button:disabled { opacity: .45; } html.mob #hud .mMenu .bottleBtn img { display: none; } html.mob #hud .mMenu .bottleBtn span { display: inline; color: inherit; font: inherit; letter-spacing: inherit; } html.mob #hud .mMenu > #quitBtn#quitBtn#quitBtn { color: var(--wax); }
+html.mob #hud .compose textarea { font-size: 17px; -webkit-user-select: text; user-select: text; } html.mob #hud .compose .plaque, html.mob #hud .compose .phrase { min-height: 46px; font-size: 14px; }
+html.mob #hud .letter { position: fixed; z-index: 9; inset: calc(var(--m-in-t) + var(--m-top) + var(--m-strip) + 8px) 12px auto 12px !important; width: auto; max-width: none; } html.mob #hud .letter p { font-size: 17px; } html.mob #hud .letter b { font-size: 12.5px; } html.mob #hud .letter button { width: 44px; height: 44px; }
+html.mob #hud .linkBanner { z-index: 26; font-size: 15px; } html.mob #hud .linkBanner .plaque { min-height: 46px; }
+html.mob #hud .askModal .plaque, html.mob #hud .over .plaque, html.mob #hud .role .plaque { min-height: 48px; font-size: 14px; }
+html.mob #hud .over .card { padding: 26px 22px; max-height: calc(100% - 24px); overflow-y: auto; } html.mob #hud .over dt, html.mob #hud .over .meta, html.mob #hud .over .eyebrow { font-size: 12.5px !important; }
+html.mob #hud .herald { top: 34%; } html.mob #hud .herald b { font-size: 28px; } html.mob #hud .herald span { font-size: 13px; letter-spacing: .1em; }
+html.mob .tutBox .tutStep, html.mob .tutBox .tutSkip { font-size: 13px; } html.mob .tutBox button { min-height: 44px; }
+
+/* A phone lying down: the chart on the left, everything else in a column on the right. */
+@media (max-height: 480px) and (orientation: landscape) {
+  html.mob #hud { display: grid; grid-template-columns: 1fr min(390px, 48vw); grid-template-rows: var(--m-top) var(--m-strip) 1fr; padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
+  html.mob #hud .mStage { grid-area: 1 / 1 / 4 / 2; } html.mob #hud .mTop { grid-area: 1 / 2; } html.mob #hud .mStrip { grid-area: 2 / 2; }
+  html.mob #hud .mBottom { grid-area: 3 / 2; height: auto; } html.mob #hud .mMap { top: 8px; right: calc(min(390px, 48vw) + 8px); }
+  html.mob #hud .mMap.atLeft { right: auto; left: calc(env(safe-area-inset-left, 0px) + 8px); }
+  html.mob #hud .letter { left: 50% !important; }
+}

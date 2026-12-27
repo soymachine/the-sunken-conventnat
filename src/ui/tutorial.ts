@@ -100,6 +100,8 @@ export class Tutorial {
     let top = r.y + r.h / 2 > innerHeight / 2 ? above : below, left = cx - bw / 2;
     // A big target (a chart): the note goes beside it instead, over the middle.
     if (r.h > innerHeight * 0.4) { top = r.y + r.h / 2 - bh / 2; left = r.x + r.w / 2 > innerWidth / 2 ? r.x - bw - 24 : r.x + r.w + 24; }
+    // The phone shows one chart from side to side: the note lies over the hand, below it.
+    if (r.h > innerHeight * 0.4 && document.documentElement.classList.contains('mob')) top = innerHeight - bh - 12;
     left = Math.max(12, Math.min(innerWidth - bw - 12, left)); top = Math.max(12, Math.min(innerHeight - bh - 12, top));
     Object.assign(this.box.style, { left: `${left}px`, top: `${top}px` });
   }

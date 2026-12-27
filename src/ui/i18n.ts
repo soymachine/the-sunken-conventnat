@@ -7,6 +7,31 @@ export type Lang = 'en' | 'es';
 /** The texts speak of 5×5 glasses and fog banks; Blitz's are 3×3. */
 const sized = (s: string) => (ZONE === 2 || !s.includes('5×5') ? s : s.split('5×5').join(`${2 * ZONE + 1}×${2 * ZONE + 1}`));
 
+/**
+ * On the phone's table there is no mouse and no keyboard: the texts that speak of them are reworded, after they are
+ * translated, wherever they appear (cards, hints, the tutorial, the log).
+ */
+const TOUCH: [RegExp, string][] = [
+  [/ ?\((or )?press Q for port, E for starboard\)/g, ''], [/ ?\(Q port, E starboard\), or C to bring her about/g, ', or bring her about'],
+  [/press R for its column/g, 'the turn button takes its column'], [/Press R to sound its column instead/g, 'The turn button takes its column instead'],
+  [/press R to turn which way/g, 'the turn button changes the way'], [/Press R to turn which way/g, 'The turn button changes the way'],
+  [/Press R to swing the line/g, 'The turn button swings the line'], [/press R to turn it/g, 'turn it with the button'],
+  [/ ?\((or )?press (\w|Space)\)/g, ''], [/ ?Press L to open or close\./g, ''], [/Hover over one/g, 'Touch one'],
+  [/\bClick\b/g, 'Touch'], [/\bclick\b/g, 'touch'],
+  [/ ?\(o pulsa Q para babor, E para estribor\)/g, ''], [/ ?\(Q babor, E estribor\), o C para virar en redondo/g, ', o vira en redondo'],
+  [/pulsa R para su columna/g, 'el botón de girar pasa a su columna'], [/Pulsa R para sondear su columna/g, 'El botón de girar pasa a su columna'],
+  [/pulsa R para cambiar la dirección/g, 'el botón de girar cambia la dirección'], [/Pulsa R para cambiar la dirección/g, 'El botón de girar cambia la dirección'],
+  [/Pulsa R para girar la línea/g, 'El botón de girar cambia la línea'], [/pulsa R para girarlo/g, 'gíralo con el botón'],
+  [/ ?\((o )?pulsa (\w|Espacio)\)/g, ''], [/ ?Pulsa L para abrir o cerrar\./g, ''], [/Pasa el ratón por encima para leerla/g, 'Toca una para leerla'],
+  [/vuelve a hacer clic/g, 'vuelve a tocarlo'], [/ y luego en una casilla/g, ' y luego una casilla'], [/Haz clic en/g, 'Toca'], [/haz clic en/g, 'toca'], [/Haz clic/g, 'Toca'], [/haz clic/g, 'toca'],
+];
+let touch = false;
+/** Reword the texts for a table without mouse or keyboard (call it before startI18n). */
+export function touchWords() { touch = true; }
+export const forTouch = (s: string) => (/click|clic|[Pp]ress|[Pp]ulsa|Hover|ratón/i.test(s) ? TOUCH.reduce((t, [re, to]) => t.replace(re, to), s) : s);
+/** A text as it is shown: with the sizes of the battle under way, and in the words of the table. */
+const shown = (s: string) => (touch ? forTouch(sized(s)) : sized(s));
+
 const DIR: Record<string, string> = { east: 'este', south: 'sur', west: 'oeste', north: 'norte' };
 const SHIPS: Record<string, string> = {
   'Ship of the Line': 'Navío de línea', Frigate: 'Fragata', Ironclad: 'Acorazado', Schooner: 'Goleta', Cutter: 'Cúter', Merchantman: 'Mercante',
@@ -16,6 +41,9 @@ const ship = (s: string) => SHIPS[s] ?? s;
 const the = (s: string) => (/^(Fragata|Goleta)/.test(ship(s)) ? 'la ' : 'el ') + ship(s);
 
 const EXACT: Record<string, string> = {
+  // The phone's table
+  'Enemy waters': 'Aguas enemigas', 'My fleet': 'Mi flota', Menu: 'Menú', Close: 'Cerrar',
+  'Drag a ship to where you want her, or touch her and then a square.': 'Arrastra un barco a donde lo quieras, o tócalo y después toca una casilla.',
   // Choosing a commander
   Strengths: 'Puntos fuertes', Weaknesses: 'Debilidades', 'No commander': 'Sin comandante', 'Plain Classic, as it has always been played.': 'La partida de siempre, sin poderes.',
   'Nothing to learn: every card and item is open to you.': 'Nada que aprender: todas las cartas y objetos están a tu alcance.', 'No power of your own to turn the battle.': 'Ningún poder propio para darle la vuelta a la batalla.',
@@ -366,7 +394,7 @@ function doText(n: Text) {
   const v = n.nodeValue ?? '';
   if (written.get(n) !== v) original.set(n, v); // the game wrote something new
   const src = original.get(n) ?? v, lead = src.match(/^\s*/)![0], tail = src.match(/\s*$/)![0], core = src.trim();
-  const want = sized(lang === 'es' && core ? lead + tr(core) + tail : src);
+  const want = shown(lang === 'es' && core ? lead + tr(core) + tail : src);
   if (want !== v) n.nodeValue = want;
   written.set(n, want);
 }
@@ -377,8 +405,8 @@ function doAttrs(el: Element) {
   for (const a of ATTRS) {
     const v = el.getAttribute(a);
     if (v === null) continue;
-    if (o[a] === undefined || (v !== o[a] && v !== tr(o[a]) && v !== sized(o[a]) && v !== sized(tr(o[a])))) o[a] = v;
-    const want = sized(lang === 'es' ? tr(o[a]) : o[a]);
+    if (o[a] === undefined || (v !== o[a] && v !== tr(o[a]) && v !== shown(o[a]) && v !== shown(tr(o[a])))) o[a] = v;
+    const want = shown(lang === 'es' ? tr(o[a]) : o[a]);
     if (want !== v) el.setAttribute(a, want);
   }
   attrOriginal.set(el, o);
