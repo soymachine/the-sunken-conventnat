@@ -1,0 +1,325 @@
+/* The phone's table (?ui=mobile). Everything here hangs from html.mob, so the desk never sees it. The pieces are the
+   desk's own (see mobile/hud.ts); this undoes their places there and lays them out for a thumb. Controls are at
+   least 44 px in both ways and no text is under 12 px. */
+html.mob { --m-top: 52px; --m-strip: 45px; --m-tabs: 46px; --m-hand: 150px; --m-in-t: env(safe-area-inset-top, 0px); --m-in-b: env(safe-area-inset-bottom, 0px); --m-in-l: env(safe-area-inset-left, 0px); --m-in-r: env(safe-area-inset-right, 0px);
+  --m-wood: linear-gradient(rgba(255, 214, 150, .08), transparent 35%, rgba(13, 11, 8, .45)), url('/ui/phone/wood.webp') center / 512px repeat, #3b2a18; }
+html.mob, html.mob body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+html.mob #hud { display: flex; flex-direction: column; padding: var(--m-in-t) 0 0; box-sizing: border-box; }
+html.mob #hud::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: var(--m-in-t); background: #1a1208; }
+html.mob #hud > .rail, html.mob #hud .portrait, html.mob #hud .capMedal.foe, html.mob #hud #aimBtn, html.mob #hud .helmBar, html.mob #hud .shipMenu, html.mob #hud .shopTip,
+html.mob #hud .turnRow .rule, html.mob #hud .ocard .key, html.mob #hud .cardTip { display: none !important; }
+html.mob #hud button { touch-action: manipulation; }
+
+/* ---------- the bar ---------- */
+html.mob #hud .mTop { position: relative; z-index: 6; flex: none; height: var(--m-top); display: flex; align-items: center; gap: 8px; padding: 0 4px 0 6px; background: var(--m-wood); border-bottom: 2px solid var(--brass); }
+html.mob #hud .capMedal.mine { display: grid; place-items: center; position: static; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid var(--brass); background: #1d2a2c center / cover no-repeat; color: var(--amber); font-size: 20px; }
+html.mob #hud .capMedal.mine.face { font-size: 0; }
+html.mob #hud .turnRow { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0 0 6px; width: auto; }
+html.mob #hud #turnTitle { font: 700 15px/1.1 var(--label); letter-spacing: .06em; text-transform: uppercase; color: var(--amber); white-space: nowrap; min-width: 0; }
+html.mob #hud #turnSub { font: 600 12px/1.1 var(--label); letter-spacing: .06em; color: var(--parch); text-transform: none; min-width: 0; margin: 0; }
+html.mob #hud .mTop .clock { position: absolute; left: 0; right: 0; bottom: -2px; width: 100%; height: 4px; margin: 0; background: rgba(13, 11, 8, .8); border: 0; }
+html.mob #hud .mTop .clock i { position: absolute; left: 0; top: 0; bottom: 0; height: 4px; }
+html.mob #hud .mTop .clock b { position: absolute; left: 134px; bottom: 9px; font: 700 13px/1 var(--label); color: var(--parch); }
+html.mob #hud .mTop .clock.low b { color: #ff9a76; }
+html.mob #hud .apSeals { display: flex; flex-direction: row; gap: 4px; padding: 0; flex: none; }
+html.mob #hud .apSeals i { width: 26px; height: 26px; }
+html.mob #hud .mMenuBtn { flex: none; width: 44px; height: 44px; background: none; border: 0; color: var(--amber); font: 700 28px/1 var(--label); cursor: pointer; }
+
+/* ---------- the strip: the fleet of the chart in view, the wind, the maelstrom, the purse ---------- */
+html.mob #hud .mStrip { position: relative; z-index: 5; flex: none; height: var(--m-strip); display: flex; align-items: stretch; background: rgba(13, 11, 8, .82); border-bottom: 1px solid rgba(176, 141, 60, .5); }
+html.mob #hud .mStrip > button { background: none; border: 0; padding: 0; color: var(--parch); cursor: pointer; }
+html.mob #hud .mFleet { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; padding: 0 0 0 10px !important; overflow: hidden; }
+html.mob #hud .mFleet small { font: 600 12px/1 var(--label); color: var(--muted); }
+html.mob #hud .mFleet span { display: flex; gap: 6px; }
+html.mob #hud .mFleet u { display: flex; gap: 1px; text-decoration: none; }
+html.mob #hud .mFleet u i { width: 7px; height: 9px; background: var(--parch); border-radius: 1px; }
+html.mob #hud .mFleet u i.hit { background: #c0452a; } html.mob #hud .mFleet u i.flood { background: #4b8f9b; } html.mob #hud .mFleet u.sunk { opacity: .5; }
+html.mob #hud .mChip { flex: none; min-width: 46px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 5px !important; border-left: 1px solid rgba(176, 141, 60, .3) !important; font: 700 12px/1 var(--label); }
+html.mob #hud .mChip svg { width: 18px; height: 18px; color: var(--amber); transition: transform .6s; }
+html.mob #hud .mChip b, html.mob #hud .mChip #gold { font: 700 13px/1 var(--label); color: var(--parch); position: relative; }
+html.mob #hud .mChip.calm svg { opacity: .3; } html.mob #hud .mChip.soon b, html.mob #hud .mChip.soon svg { color: #ff9a76; }
+html.mob #hud .mChip .plus { position: absolute; right: 2px; top: 0; font: 700 13px/1 var(--label); color: #ffd27a; animation: mPlus 1.4s ease-out forwards !important; }
+@keyframes mPlus { 0% { opacity: 1; translate: 0 6px; } 100% { opacity: 0; translate: 0 -8px; } }
+html.mob #hud .mChip { position: relative; }
+html.mob #hud .toast { position: absolute !important; z-index: 7; display: none; left: 0; right: 0; top: 0; bottom: auto; min-height: 44px; width: auto; max-width: none; margin: 0; padding: 6px 12px; box-sizing: border-box; align-items: center; justify-content: center; text-align: center; transform: none; white-space: normal; font: italic 15px/1.2 var(--body); color: var(--parch); background: #17110a; border: 0; border-bottom: 1px solid var(--brass); border-radius: 0; animation: none; }
+html.mob #hud .toast.show { display: flex; animation: mToast 4.5s ease-out forwards; }
+html.mob #hud .toast.good { color: var(--amber); } html.mob #hud .toast.bad { color: #ff9a76; }
+@keyframes mToast { 0% { opacity: 0; } 6%, 85% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---------- the chart ---------- */
+html.mob #hud .mStage { flex: 1; min-height: 0; pointer-events: none; }
+html.mob #hud .mReticle { position: fixed; z-index: 3; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+html.mob #hud .mReticle::before { content: ''; position: absolute; width: calc(var(--c) * 1.25); height: calc(var(--c) * 1.25); left: calc(var(--c) * -.625); top: calc(var(--c) * -.625); box-sizing: border-box; border: 2.5px solid #fff3d2; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(13, 11, 8, .75), inset 0 0 0 1.5px rgba(13, 11, 8, .6); }
+html.mob #hud .mReticle b { position: absolute; left: 0; bottom: calc(var(--c) * .8); transform: translateX(-50%); padding: 4px 10px; font: 700 17px/1.1 var(--label); white-space: nowrap; color: #2b1a0b; background: var(--parch); border: 1px solid var(--brass); border-radius: 4px; box-shadow: 0 4px 10px rgba(0, 0, 0, .5); }
+html.mob #hud .mReticle.below b { bottom: auto; top: calc(var(--c) * .8); }
+html.mob #hud .mMap { position: absolute; z-index: 3; right: 8px; top: calc(var(--m-in-t) + var(--m-top) + var(--m-strip) + 8px); width: 72px; height: 72px; background: rgba(12, 26, 30, .95); border: 1.5px solid var(--brass); border-radius: 3px; pointer-events: none; }
+html.mob #hud .mMap.atLeft { right: auto; left: 8px; }
+html.mob .chartTag { font-size: 12px; }
+
+/* ---------- the bottom: the tabs, and the hand, the open card or the helm ---------- */
+html.mob #hud .mBottom { display: flex; flex-direction: column; position: relative; z-index: 4; flex: none; height: calc(var(--m-tabs) + var(--m-hand) + var(--m-in-b)); padding-bottom: var(--m-in-b); box-sizing: border-box; background: var(--m-wood); border-top: 2px solid var(--brass); }
+html.mob #hud .mTabs { flex: none; display: flex; height: var(--m-tabs); }
+html.mob #hud .mTabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; border: 0; cursor: pointer; font: 700 13px/1 var(--label); letter-spacing: .03em; color: var(--parch); background: rgba(13, 11, 8, .62); }
+html.mob #hud .mTabs button i { font-style: normal; font-size: 16px; }
+html.mob #hud .mTabs button[aria-selected=true] { color: #2b1a0b; background: var(--parch); box-shadow: inset 0 -3px 0 var(--wax); }
+html.mob #hud .mSay { flex: none; position: relative; height: 28px; padding: 0 12px; display: flex; align-items: center; }
+html.mob #hud .mSay > * { flex: 1; margin: 0; font: italic 13.5px/1.1 var(--body); color: var(--parch); max-height: 30px; overflow: hidden; text-align: center; }
+html.mob #hud .mSay #turnWx { color: #f0b48e; font-style: normal; } html.mob #hud .mSay > *:empty, html.mob #hud .mSay #hint:empty, html.mob #hud .mSay #turnWx:not(:empty) ~ #hint:not(.urgent) { display: none; }
+html.mob #hud .mSay:has(#hint.urgent) #turnWx { display: none; } html.mob #hud .mSay #hint.urgent { color: #ffd27a; }
+html.mob #hud[data-phase=placement] .mSay { height: 40px; } html.mob #hud[data-phase=placement] .mSay > * { max-height: 36px; font-size: 14.5px; }
+html.mob #hud .mSay #hint { display: block; }
+html.mob #hud[data-phase=placement] .apSeals, html.mob #hud[data-phase=placement] #hint, html.mob #hud:not([data-phase=placement]) #placeHint { display: none; }
+html.mob #hud .undoBtn { display: none; }
+html.mob #hud.m-undo .undoBtn { display: flex; position: absolute; left: auto; right: 8px; bottom: calc(100% + var(--m-tabs) + 10px); max-height: none; height: 46px; padding: 0 14px; font: 700 13px var(--label); color: var(--ink); overflow: visible; }
+html.mob #hud .mHand { flex: 1; min-height: 0; display: flex; }
+html.mob #hud .belt { position: static; flex: 1; min-width: 0; width: auto; scale: none; display: flex; flex-wrap: nowrap; justify-content: flex-start; gap: 6px; padding: 9px 8px 0; margin: 0; overflow-x: auto; overflow-y: hidden; pointer-events: auto; scrollbar-width: none; overscroll-behavior-x: contain; animation: none; }
+html.mob #hud .belt::-webkit-scrollbar { display: none; }
+html.mob #hud .belt .ocard { flex: none; width: 74px; height: 106px; margin: 0; transform: none !important; touch-action: pan-x; }
+html.mob #hud .belt .ocard::after { display: none; }
+html.mob #hud .ocard .nm { font-size: 12px; line-height: 1; letter-spacing: 0; top: 74%; left: 3%; right: 3%; text-transform: none; font-family: var(--body); font-weight: 400; }
+html.mob #hud .ocard .art { height: 70%; }
+html.mob #hud .ocard .cost { width: 24px; height: 24px; font-size: 13px; top: -7px; right: -4px; }
+html.mob #hud .ocard .many { font-size: 13px; top: 4%; right: auto; left: 6%; width: 24px; background: var(--parch); border-radius: 3px; }
+html.mob #hud .glass { flex: none; width: 76px; justify-content: center; gap: 2px; padding: 0; border-left: 1px solid rgba(176, 141, 60, .35); }
+html.mob #hud .glass img { height: 76px; } html.mob #hud .glass span { font: 700 12px/1.05 var(--label); letter-spacing: 0; text-transform: none; text-align: center; }
+html.mob #hud .glass::before { display: none; }
+html.mob #hud.foeTurn .belt { opacity: .6; }
+
+html.mob #hud.m-panel .mTabs, html.mob #hud.m-panel .mSay, html.mob #hud.m-panel .mHand, html.mob #hud.m-helm .mTabs, html.mob #hud.m-helm .mSay > :not(.undoBtn), html.mob #hud.m-helm .mSay, html.mob #hud.m-helm .mHand { display: none; }
+html.mob #hud .mPanel:not([hidden]), html.mob #hud .mHelm:not([hidden]) { display: flex; flex-direction: column; height: 100%; padding: 10px 12px; gap: 8px; box-sizing: border-box; pointer-events: auto; }
+html.mob #hud .mCard { flex: 1; min-height: 0; display: flex; gap: 12px; }
+html.mob #hud .mCard .art { flex: none; width: 74px; height: 100px; border: 1.5px solid var(--brass); border-radius: 5px; background: #1d140b center / cover no-repeat; }
+html.mob #hud .mCard > div { flex: 1; min-width: 0; overflow-y: auto; }
+html.mob #hud .mCard h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: 700 15px/1.15 var(--label); letter-spacing: .04em; color: var(--amber); }
+html.mob #hud .mCard .cost, html.mob #hud .mHelm .cost { flex: none; width: 26px; height: 26px; display: grid; place-items: center; font: 700 13px var(--label); font-style: normal; color: #f3e6c4; background: url('/ui/ap_seal.webp') center / contain no-repeat; }
+html.mob #hud .mCard p { margin: 0 0 4px; font: 400 15.5px/1.25 var(--body); color: var(--parch); }
+html.mob #hud .mCard p.why { color: #ff9a76; font-style: italic; }
+html.mob #hud .mBtns { flex: none; display: flex; gap: 10px; }
+html.mob #hud .mBtns .plaque, html.mob #hud .mSide .plaque { min-height: 52px; padding: 0 12px; font-size: 14px; letter-spacing: .05em; }
+html.mob #hud .mBtns .plaque { flex: 1; } html.mob #hud .mBtns .mTurn { flex: none; width: 60px; font-size: 24px; } html.mob #hud .mBtns .mGo { flex: 1.7; font-size: 18px; }
+html.mob #hud .mGo:not(:disabled) { color: #fff3d2; background: radial-gradient(circle at 35% 20%, #c0563c, var(--wax) 60%, #5a1c0e); }
+html.mob #hud .mGo:disabled { opacity: .45; }
+
+/* The helm: the orders lie as the ship moves. */
+html.mob #hud .mHelm:not([hidden]) { display: grid; grid-template-columns: 1fr 96px; grid-template-rows: 20px 1fr; gap: 6px 12px; padding: 8px 12px; }
+html.mob #hud .mWho { grid-column: 1 / -1; font: 700 15px/1.2 var(--label); color: var(--amber); }
+html.mob #hud .mPad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 8px; grid-template-areas: 'left ahead right' 'about astern astern'; }
+html.mob #hud .mPad button { position: relative; min-height: 48px; padding: 4px; cursor: pointer; display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--ink); background: var(--parch); border: 1px solid var(--brass); border-radius: 6px; font: 700 12px/1 var(--label); }
+html.mob #hud .mPad button b { font: 400 24px/1 var(--label); color: var(--wax); }
+html.mob #hud .mPad button[aria-disabled=true] { opacity: .42; }
+html.mob #hud .mPad .cost { position: absolute; top: -6px; right: -4px; }
+html.mob #hud .mPad [data-helm=left] { grid-area: left; } html.mob #hud .mPad [data-helm=right] { grid-area: right; } html.mob #hud .mPad [data-helm=ahead] { grid-area: ahead; } html.mob #hud .mPad [data-helm=astern] { grid-area: astern; } html.mob #hud .mPad [data-helm=about] { grid-area: about; }
+html.mob #hud .mSide { display: flex; flex-direction: column; gap: 8px; }
+html.mob #hud .mSide .plaque { flex: 1; padding: 0 6px; font-size: 13px; letter-spacing: 0; } html.mob #hud:not(.m-undo) .mSide [data-do=undo] { visibility: hidden; }
+html.mob #hud.m-helm .undoBtn, html.mob #hud.m-panel .undoBtn { display: none; }
+
+/* Before the battle: turn the ship, and ready. */
+html.mob #hud .placing { display: none; }
+html.mob #hud[data-phase=placement] .placing { display: flex; align-items: center; justify-content: space-around; flex: 1; min-height: 0; height: auto; padding: 0; position: static; transform: none; }
+html.mob #hud[data-phase=placement] .mTabs button[data-side=enemy] { opacity: .45; } html.mob #hud[data-phase=placement] .mHand { display: none; }
+html.mob #hud .placing .plaque.plaque#spinShip, html.mob #hud .placing #mRandom { display: inline-block; position: static; inset: auto; transform: none; flex: 1; min-width: 0; min-height: 50px; margin: 0; font-size: 13px; letter-spacing: .03em; padding: 0 6px; }
+html.mob #hud[data-phase=placement] .placing { gap: 10px; padding: 0 12px; } html.mob #hud .capstan { flex: none; min-width: 84px; }
+html.mob #hud .capstan img { width: 74px; height: 74px; } html.mob #hud .capstan span { display: block; font-size: 13px; }
+
+/* ---------- sheets ---------- */
+html.mob #hud .mShade { position: fixed; inset: 0; z-index: 27; background: rgba(8, 6, 4, .6); pointer-events: auto; }
+html.mob #hud .card.left, html.mob #hud .card.right, html.mob #hud .shopPop, html.mob #hud .mSheet, html.mob #hud .menu, html.mob #hud .logPanel, html.mob #hud .compose {
+  position: fixed !important; z-index: 28; inset: auto 0 0 0 !important; width: 100% !important; max-width: 520px !important; margin: 0 auto !important; max-height: 78% !important; overflow-y: auto; box-sizing: border-box; padding: 20px 22px calc(20px + var(--m-in-b)) !important; transform: none; overscroll-behavior: contain; touch-action: pan-y; animation: mSheet .22s ease-out; }
+@keyframes mSheet { from { translate: 0 40px; opacity: 0; } }
+html.mob #hud .card.left, html.mob #hud .card.right { display: none; }
+html.mob #hud[data-sheet=mine] .card.left, html.mob #hud[data-sheet=foe] .card.right { display: block; }
+html.mob #hud .mClose { position: sticky; float: right; top: 0; right: 0; z-index: 2; width: 44px; height: 44px; margin: -8px -8px 0 0; background: none; border: 0; font: 700 26px/1 var(--label); color: var(--wax); cursor: pointer; }
+html.mob #hud .card h2 { font-size: 14px; } html.mob #hud .card p { font-size: 15.5px; line-height: 1.3; }
+html.mob #hud .card .meta, html.mob #hud .card .howto, html.mob #hud .card .howto em, html.mob #hud .menu .opt, html.mob #hud .menu .seg button, html.mob #hud .menu .vols label, html.mob #hud .compose .count, html.mob #hud .card .seals span { font-size: 12.5px !important; letter-spacing: .04em; }
+html.mob #hud .menu .seg button { min-height: 44px; } html.mob #hud .menu .howRow { min-height: 46px; } html.mob #hud .menu .vols label { min-height: 40px; } html.mob #hud .menu .legalLinks a { display: inline-block; padding: 12px 4px; font-size: 14px; }
+html.mob #hud .card.left .money { display: none; }
+html.mob #hud .card.left .objective { position: static; transform: none; display: flex; flex-wrap: wrap; gap: 6px 14px; background: none; border: 0; padding: 0 0 10px; }
+html.mob #hud .card.left .objective > span { color: var(--ink); font: 400 15px var(--body); } html.mob #hud .card.left .objective b { font-size: 12.5px; color: var(--wax); }
+html.mob #hud .card .myCmd span { font-size: 13px; } html.mob #hud .card .myCmd b { font-size: 15px; }
+html.mob #hud #fleet, html.mob #hud #foeFleet { display: block; margin: 0; min-height: 0; } html.mob #hud .card.left > h2:last-of-type { margin-top: 14px; }
+html.mob #hud #fleet li, html.mob #hud #foeFleet li { width: auto; margin: 0; opacity: 1; display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: start; padding: 8px 0; border-top: 1px solid rgba(13, 11, 8, .15); }
+html.mob #hud #fleet li b, html.mob #hud #foeFleet li b { font: 700 13.5px var(--label); } html.mob #hud #fleet li em, html.mob #hud #foeFleet li em { font-size: 14px; color: var(--wax); } html.mob #hud #fleet li p, html.mob #hud #foeFleet li p { margin: 2px 0 0; font-size: 14.5px; }
+html.mob #hud #fleet li.sunk div, html.mob #hud #foeFleet li.sunk div { text-decoration: line-through; opacity: .6; }
+html.mob #hud #shop button { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 12px; width: 100%; min-height: 48px; padding: 9px 4px; text-align: left; }
+html.mob #hud #shop button.off { opacity: 1; filter: none; } html.mob #hud #shop button.off > :is(span, em, b) { opacity: .55; } html.mob #hud #shop button.off p:not(.why) { opacity: .75; }
+html.mob #hud #shop button > span { font-size: 17px; } html.mob #hud #shop button em { font-size: 13px; } html.mob #hud #shop button b { font-size: 15px; }
+html.mob #hud #shop button p { grid-column: 1 / -1; margin: 0; font: 400 14.5px/1.25 var(--body); color: #3a2a18; letter-spacing: 0; text-transform: none; } html.mob #hud #shop button p.why { color: var(--wax); font-style: italic; }
+html.mob #hud .mMenu > button:not(.mClose):is(#menuBtn, #howBtn, #logBtn, #quitBtn, #noteBtn) { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 50px; margin: 8px 0 0; padding: 0 14px; position: static; font: 700 15px var(--label); letter-spacing: .04em; text-transform: none; color: var(--ink); background: rgba(255, 250, 232, .35); border: 1px solid rgba(13, 11, 8, .35); border-radius: 5px; }
+html.mob #hud .mMenu > button:disabled { opacity: .45; } html.mob #hud .mMenu .bottleBtn img { display: none; } html.mob #hud .mMenu .bottleBtn span { display: inline; color: inherit; font: inherit; letter-spacing: inherit; } html.mob #hud .mMenu > #quitBtn#quitBtn#quitBtn { color: var(--wax); }
+html.mob #hud .compose textarea { font-size: 17px; -webkit-user-select: text; user-select: text; } html.mob #hud .compose .plaque, html.mob #hud .compose .phrase { min-height: 46px; font-size: 14px; }
+html.mob #hud .letter { position: fixed; z-index: 9; inset: calc(var(--m-in-t) + var(--m-top) + var(--m-strip) + 8px) 12px auto 12px !important; width: auto; max-width: none; } html.mob #hud .letter p { font-size: 17px; } html.mob #hud .letter b { font-size: 12.5px; } html.mob #hud .letter button { width: 44px; height: 44px; }
+html.mob #hud .linkBanner { z-index: 26; font-size: 15px; } html.mob #hud .linkBanner .plaque { min-height: 46px; }
+html.mob #hud .askModal .plaque, html.mob #hud .over .plaque, html.mob #hud .role .plaque { min-height: 48px; font-size: 14px; }
+html.mob #hud .over .card { padding: 26px 22px; max-height: calc(100% - 24px); overflow-y: auto; } html.mob #hud .over dt, html.mob #hud .over .meta, html.mob #hud .over .eyebrow { font-size: 12.5px !important; }
+html.mob #hud .herald { top: 34%; } html.mob #hud .herald b { font-size: 28px; } html.mob #hud .herald span { font-size: 13px; letter-spacing: .1em; }
+
+html.mob #hud .logPanel .mClose { order: -1; align-self: flex-end; margin: -14px -8px -34px 0; } html.mob #hud .logPanel li b { font-size: 12px; }
+html.mob #hud .menu .plaque.howRow { font-size: 13px; } html.mob #hud .menu input[type=range] { height: 44px; }
+
+/* ---------- choosing a commander: one sheet a screen ---------- */
+html.mob #hud .mCmd { z-index: 70; display: block; padding: var(--m-in-t) 0 0; background: rgba(13, 11, 8, .75); }
+html.mob #hud .mCmd > .card { display: flex; flex-direction: column; width: 100%; max-width: 520px; height: 100%; max-height: none; margin: 0 auto; padding: 14px 0 0; box-sizing: border-box; overflow: hidden; }
+html.mob #hud .mCmd h2 { flex: none; margin: 0 18px 8px; font: 400 22px/1.1 var(--display); text-align: center; border: 0; text-transform: none; letter-spacing: .02em; }
+html.mob #hud .mCmd .cmds { flex: none; display: flex; justify-content: center; gap: 8px; padding: 0 12px 10px; border-bottom: 1px solid rgba(13, 11, 8, .25); }
+html.mob #hud .mCmd .cmd { flex: none; padding: 3px; border: 0; background: none; box-shadow: none; border-radius: 50%; }
+html.mob #hud .mCmd .cmd i.face { width: 48px; height: 48px; opacity: .72; } html.mob #hud .mCmd .cmd.on i.face { opacity: 1; }
+html.mob #hud .mCmd .mPages { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
+html.mob #hud .mCmd .mPages::-webkit-scrollbar { display: none; }
+html.mob #hud .mCmd .dossier { position: relative; flex: 0 0 100%; display: block; width: 100%; height: auto; margin: 0; padding: 12px 20px 16px; box-sizing: border-box; border: 0; background: none; overflow-y: auto; scroll-snap-align: start; scroll-snap-stop: always; }
+html.mob #hud .mCmd .dossier .cmdPic { float: right; width: 118px; margin: 0 -4px 4px 10px; padding: 0; border: 0; }
+html.mob #hud .mCmd .dossier .cmdPic img { width: 118px; max-height: 168px; }
+html.mob #hud .mCmd .dossier .sheet { display: block; }
+html.mob #hud .mCmd .dossier h3 { font-size: 25px; line-height: 1.05; margin: 6px 0 6px; }
+html.mob #hud .mCmd .dossier .motto { font-size: 16px; line-height: 1.25; margin: 0 0 10px; }
+html.mob #hud .mCmd .dossier .head { font-size: 12.5px; letter-spacing: .1em; margin: 10px 0 6px; }
+html.mob #hud .mCmd .dossier li { font-size: 16px; line-height: 1.32; margin-bottom: 6px; }
+html.mob #hud .mCmd .dossier .deck { clear: both; flex-wrap: wrap; gap: 4px 26px; }
+html.mob #hud .mCmd .dossier .deck > div > div { gap: 14px; }
+html.mob #hud .mCmd .mcard { width: 74px; } html.mob #hud .mCmd .mcard .art { width: 66px; height: 88px; } html.mob #hud .mCmd .mcard.lost::after { width: 66px; height: 88px; }
+html.mob #hud .mCmd .mcard .nm { width: 70px; font: 600 12px/1.1 var(--body); text-transform: none; letter-spacing: 0; } html.mob #hud .mCmd .mcard .ap { right: 2px; width: 22px; height: 22px; font-size: 12px; } html.mob #hud .mCmd .mcard .note { font-size: 12.5px; }
+html.mob #hud .mCmd .cardRef { padding: 4px 0; }
+html.mob #hud .mCmd .mTip { flex: none; margin: 0 12px; padding: 10px 14px; text-align: left; background: #2b1a0b; border: 1px solid var(--brass); border-radius: 4px; }
+html.mob #hud .mCmd .mTip b { font: 700 14px var(--label); color: var(--amber); } html.mob #hud .mCmd .mTip .cost { margin-left: 8px; font: 600 12.5px var(--label); color: var(--parch); } html.mob #hud .mCmd .mTip p { margin: 3px 0 0; font: 400 15.5px/1.25 var(--body); color: var(--parch); }
+html.mob #hud .mCmd .mTake { flex: none; padding: 10px 14px calc(18px + var(--m-in-b)); border-top: 1px solid rgba(13, 11, 8, .25); }
+html.mob #hud .mCmd .mTake .plaque { width: 100%; min-width: 0; min-height: 52px; margin: 0; font-size: 15px; }
+
+/* ---------- the battle report: how it went and what next; the figures below ---------- */
+html.mob #hud .over, html.mob #hud .role { position: fixed; z-index: 30; }
+html.mob #hud .over .stats div { justify-content: flex-end; }
+html.mob #hud .over .card { display: flex; flex-direction: column; width: calc(100% - 24px); box-sizing: border-box; }
+html.mob #hud .over .card > * { flex: none; } html.mob #hud .over h2 { font-size: 34px; } html.mob #hud .over p { font-size: 16.5px; line-height: 1.3; }
+html.mob #hud .over .rematchNote { order: 1; } html.mob #hud .over .overBtns { order: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 0; }
+html.mob #hud .over .overBtns #rematch { grid-column: 1 / -1; min-height: 54px; font-size: 16px; } html.mob #hud .over .overBtns .plaque { min-width: 0; padding: 0 8px; letter-spacing: .04em; }
+html.mob #hud .over .stats { order: 3; margin: 18px 0 8px; border-bottom: 0; grid-template-columns: repeat(3, 1fr); gap: 14px 8px; padding: 14px 0 0; } html.mob #hud .over .stats dt { letter-spacing: .02em; text-transform: none; }
+html.mob #hud .over #overVerify { order: 4; margin: 8px 0 0; } html.mob #hud .over #overVerify:empty { display: none; }
+html.mob #hud.m-peek .over { display: none; } html.mob #hud .mReport { display: none; }
+html.mob #hud.m-peek .mReport { display: flex; flex: 1; align-items: center; justify-content: center; } html.mob #hud[data-phase=over] .mSay, html.mob #hud[data-phase=over] .mHand { display: none; }
+html.mob #hud .mReport .plaque { min-height: 52px; margin: 0; padding: 0 24px; font-size: 14px; }
+html.mob #hud .role { padding: 12px; } html.mob #hud .role .card { padding: 22px 20px; max-height: 100%; overflow-y: auto; box-sizing: border-box; } html.mob #hud .role .pw, html.mob #hud .role p { font-size: 16px; } html.mob #hud .role .pw b, html.mob #hud .role .meta { font-size: 12.5px; }
+
+/* ---------- the guided first battle ---------- */
+html.mob .tutBox { width: calc(100% - 16px); max-width: 420px; box-sizing: border-box; padding: 12px 18px 10px; }
+html.mob .tutBox .tutStep { position: absolute; right: 18px; top: 13px; font-size: 12.5px; letter-spacing: .1em; } html.mob .tutBox h2 { margin: 0 44px 5px 0; font-size: 14px; }
+html.mob .tutBox p { font-size: 16px; line-height: 1.28; margin: 0 0 4px; } html.mob .tutBox .tutSkip { min-height: 44px; font-size: 14.5px; } html.mob .tutBox .tutNext { min-height: 44px; padding: 0 22px; font-size: 13px; }
+
+/* ---------- the rules, the Captain's Log and the sign-in: whole-screen sheets ---------- */
+html.mob .guide, html.mob .capSheet { padding: 0; grid-template-rows: minmax(0, 1fr); } html.mob .guide > .card, html.mob .capSheet > .card { width: 100%; max-width: 560px; height: 100%; max-height: none; margin: 0 auto; box-sizing: border-box; padding: calc(16px + var(--m-in-t)) 16px calc(14px + var(--m-in-b)); }
+html.mob .capSheet.signIn > .card { overflow-y: auto; }
+html.mob .guide .x, html.mob .capSheet .x { top: calc(6px + var(--m-in-t)); right: 6px; width: 48px; height: 48px; padding: 0; }
+html.mob .guide h2, html.mob .capSheet h2 { padding-right: 44px; font-size: 24px; } html.mob .capSheet h2 { font-size: 21px; } html.mob .capSheet .card p.meta.meta { font: italic 15px/1.35 var(--body) !important; margin: 0 0 8px !important; } html.mob .guide .cols { gap: 8px; }
+html.mob .guide .cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } html.mob .guide nav { flex-direction: row; overflow: auto hidden; } html.mob .guide nav button { flex: none; font-size: 0; }
+html.mob .guide nav { gap: 0; margin: 0 -16px; padding: 0 12px; scrollbar-width: none; } html.mob .guide nav::-webkit-scrollbar { display: none; height: 0; }
+html.mob .guide nav button { width: 46px; height: 46px; justify-content: center; padding: 0; background: none; } html.mob .guide nav button i { width: 30px; height: 30px; font-size: 13px; opacity: .55; } html.mob .guide nav button.on i { opacity: 1; box-shadow: 0 0 0 2px var(--parch), 0 0 0 4px var(--wax); }
+html.mob .guide h3 { font-size: 14px; letter-spacing: .08em; } html.mob .guide section p { font-size: 17px; }
+html.mob .guide .shot { width: auto; max-width: 100%; max-height: 52vh; margin: 0 auto 12px; } html.mob .guide section { overflow-x: hidden; margin: 0 -12px; padding: 0 12px; } html.mob .guide .diagram { width: calc(100% + 20px); max-width: none; margin-left: -10px; pointer-events: none; }
+html.mob .guide .foot .plaque { min-height: 48px; min-width: 116px; font-size: 13px; } html.mob .guide .foot span { font-size: 13px; }
+html.mob .capSheet button, html.mob .capSheet input { min-height: 46px; } html.mob .capSheet input { font-size: 17px; -webkit-user-select: text; user-select: text; } html.mob .capSheet .plaque, html.mob .capSheet label { font-size: 13px; } html.mob .capSheet .danger a { display: inline-block; padding: 13px 4px; } html.mob .capSheet .danger, html.mob .capSheet .danger * { font-size: 14px; }
+html.mob .capLog .tabs button { flex: 1; font-size: 13px; letter-spacing: .06em; } html.mob .capLog .body { padding: 0; }
+/* Each battle of the log is a card: against whom and how it went, then the figures with their names. */
+html.mob .capLog .hist, html.mob .capLog .hist tbody { display: block; } html.mob .capLog .hist thead { display: none; }
+html.mob .capLog .hist tr { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px 8px; padding: 10px 2px; border-bottom: 1px solid rgba(13, 11, 8, .25); }
+html.mob .capLog .hist td { padding: 0; border: 0; font-size: 15px; } html.mob .capLog .hist td em { font-size: 13px; } html.mob .capLog .hist td small { display: inline; font-size: 14px; margin-left: 6px; }
+html.mob .capLog .hist td:nth-child(4) { order: 1; grid-column: 1 / 3; font-size: 17px; } html.mob .capLog .hist td:nth-child(3) { order: 2; text-align: right; } html.mob .capLog .hist td:nth-child(2) { order: 3; grid-column: 1 / 3; } html.mob .capLog .hist td:nth-child(1) { order: 4; text-align: right; font-size: 13.5px; color: #6b5233; }
+html.mob .capLog .hist td:nth-child(n + 5) { order: 5; margin-top: 4px; font: 700 15px var(--label); } html.mob .capLog .hist td:nth-child(n + 5)::before { content: attr(data-l); display: block; font: 600 12px var(--label); color: #6b5233; }
+html.mob .capLog .tiles { grid-template-columns: 1fr 1fr; } html.mob .capLog .tile span { font-size: 14px; } html.mob .capLog h3 { font-size: 12.5px; letter-spacing: .08em; }
+html.mob .capLog .form { flex-wrap: wrap; } html.mob .capLog .form span { font-size: 13px; } html.mob .capLog .barRow { grid-template-columns: 150px 1fr 44px 36px; gap: 8px; } html.mob .capLog .barRow .n { font-size: 13.5px; } html.mob .capLog .foot { font-size: 14px; } html.mob .capLog .cface.none { font-size: 13px; }
+/* The 3D ships: the model above, its choices below. */
+html.mob .shipViewer .sv { width: 100%; height: 100%; box-sizing: border-box; border: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; } html.mob .shipViewer canvas { order: -1; min-height: 0; }
+html.mob .shipViewer .side { max-height: 46vh; box-sizing: border-box; padding: 12px 14px calc(12px + var(--m-in-b)); } html.mob .shipViewer .list { flex-direction: row; flex-wrap: wrap; gap: 6px; } html.mob .shipViewer button { min-height: 44px; font-size: 13px; } html.mob .shipViewer label { min-height: 44px; font-size: 16px; } html.mob .shipViewer .help { display: none; }
+
+/* A phone lying down: the chart on the left, everything else in a column on the right. */
+@media (max-height: 480px) and (orientation: landscape) {
+  html.mob #hud { display: grid; grid-template-columns: 1fr min(390px, 48vw); grid-template-rows: var(--m-top) var(--m-strip) 1fr; padding: 0 var(--m-in-r) 0 var(--m-in-l); }
+  html.mob #hud .mStage { grid-area: 1 / 1 / 4 / 2; } html.mob #hud .mTop { grid-area: 1 / 2; } html.mob #hud .mStrip { grid-area: 2 / 2; }
+  html.mob #hud .mBottom { grid-area: 3 / 2; height: auto; } html.mob #hud .mMap { top: 8px; right: calc(min(390px, 48vw) + 8px); }
+  html.mob #hud .mMap.atLeft { right: auto; left: calc(var(--m-in-l) + 8px); }
+  html.mob #hud .letter { left: 50% !important; }
+  html.mob #hud .mCmd > .card { max-width: 720px; padding-top: 6px; } html.mob #hud .mCmd h2 { display: none; } html.mob #hud .mCmd .cmds { padding-bottom: 5px; } html.mob #hud .mCmd .mTake { padding: 6px 14px calc(10px + var(--m-in-b)); } html.mob #hud .mCmd .mTake .plaque { min-height: 44px; }
+  html.mob #hud .over .stats { grid-template-columns: repeat(4, 1fr); } html.mob .guide .shot { max-height: 70vh; }
+  html.mob .shipViewer .sv { grid-template-columns: 1fr 300px; grid-template-rows: 1fr; } html.mob .shipViewer .side { max-height: 100vh; }
+  html.mob .tutBox { max-width: min(374px, calc(48vw - 16px)); }
+}
+
+/* ---------- the port: sail at once with the last choices; each folds open when it is to be changed ---------- */
+html.mob #lobby.home { overflow: hidden; }
+html.mob #lobby.home .logoBox { top: calc(var(--m-in-t) + 64px); bottom: auto; height: calc(100dvh - 64px - 462px - var(--m-in-t)); min-height: 76px; width: 92vw; }
+html.mob #lobby.home .dock { position: absolute; left: 8px; right: 8px; bottom: calc(62px + var(--m-in-b)); width: auto; margin: 0; transform: none; animation: none; }
+html.mob #lobby.home .m4 .card { display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100dvh - 134px - var(--m-in-t) - var(--m-in-b)); padding: 4px 14px 14px; overflow: hidden auto; background: linear-gradient(180deg, rgba(28, 21, 13, .93), rgba(14, 11, 7, .96)); border: 1px solid rgba(176, 141, 60, .6); border-radius: 8px; box-shadow: 0 12px 30px rgba(0, 0, 0, .6); }
+html.mob #lobby.home .m4 .acc { border-bottom: 1px solid rgba(176, 141, 60, .3); flex: none; display: flex; flex-direction: column; }
+html.mob #lobby.home .m4 .acc.open { flex: 0 1 auto; min-height: 0; }
+html.mob #lobby.home .m4 .acc .tab { flex: none; flex-direction: row; align-items: center; gap: 10px; min-height: 52px; padding: 0 2px; background: none; border: 0; }
+html.mob #lobby.home .m4 .acc .tab > i { display: none; }
+html.mob #lobby.home .m4 .lbl { font: 600 13px var(--label); letter-spacing: .04em; text-transform: none; color: #c9b48a; }
+html.mob #lobby.home .m4 .acc .tab .val { margin-left: auto; font-size: 15px; letter-spacing: .06em; }
+html.mob #lobby.home .m4 .acc.open .tab .val { display: block; }
+html.mob #lobby.home .m4 .acc .tab .pen { display: block; opacity: 1; font-size: 0; width: 10px; height: 10px; margin: 0 4px 5px 2px; border: solid var(--amber); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+html.mob #lobby.home .m4 .acc.open .tab .pen { transform: rotate(225deg); margin-bottom: -5px; }
+html.mob #lobby.home .m4 .acc .body { overflow: auto; padding: 0 0 12px; }
+html.mob #lobby.home .m4 .choices.list { grid-template-columns: 1fr; gap: 8px; }
+html.mob #lobby.home .m4 .choice { min-height: 60px; padding: 6px 10px; }
+html.mob #lobby.home .m4 .choice .pic { width: 34px; height: 46px; }
+html.mob #lobby.home.joining .m4 .acc[data-step=mode] { display: none; }
+html.mob #lobby.home .m4 .who, html.mob #lobby.home .m4 .codeBox { flex: none; display: flex; align-items: center; gap: 12px; min-height: 52px; }
+html.mob #lobby.home .m4 .codeBox { display: none; border-top: 1px solid rgba(176, 141, 60, .3); }
+html.mob #lobby.home.joining .m4 .codeBox { display: flex; }
+html.mob #lobby.home .m4 .codeBox #code { margin-left: auto; min-height: 44px; }
+html.mob #lobby.home .m4 #capName { min-height: 44px; font-size: 18px; text-align: right; border-bottom: 0; }
+html.mob #lobby.home .m4 .goBox { flex: none; padding-top: 6px; }
+html.mob #lobby.home .m4 .goWave { height: 64px; }
+html.mob #lobby.home .m4 .hStatus { flex: none; margin: 0; min-height: 0; font-size: 15px; }
+html.mob #lobby.home .m4 .hStatus:not(:empty) { padding: 4px 0 8px; }
+/* The battle left half way comes first: its button takes the gold, and a new battle steps back. */
+html.mob #lobby.home .resume { flex: none; display: flex; gap: 8px; padding: 10px 0; border-bottom: 1px solid rgba(176, 141, 60, .3); }
+html.mob #lobby.home .resume[hidden] { display: none; }
+html.mob #lobby.home #resumeGo { flex: 1; min-width: 0; min-height: 60px; padding: 6px 12px; border: 1.5px solid #2a1a08; border-radius: 4px; color: #2a1a08; background: radial-gradient(circle at 35% 20%, #f6dc95, #c49a45 55%, #8a6a2a); }
+html.mob #lobby.home #resumeGo b { display: block; font: 700 16px var(--label); letter-spacing: .08em; text-transform: uppercase; }
+html.mob #lobby.home #resumeGo small { font: 600 14px var(--body); }
+html.mob #lobby.home #resumeNo { flex: none; width: 48px; background: none; border: 1px solid rgba(176, 141, 60, .5); border-radius: 4px; color: #e8d6ad; font: 700 24px/1 var(--label); }
+html.mob #lobby.home.resuming .m4 .goWave { height: 50px; background: rgba(255, 236, 190, .08); border-color: var(--brass); }
+html.mob #lobby.home.resuming .m4 .goWave .goTxt { color: #f0d489; text-shadow: none; }
+/* The room, and the search. */
+html.mob #lobby.home.inviting .m4 .card > :not(.invite):not(.seek):not(.hStatus) { display: none; }
+html.mob #lobby.home .m4 .invite, html.mob #lobby.home .m4 .seek { padding: 12px 0 4px; text-align: center; }
+html.mob #lobby.home .m4 .num { justify-content: center; font-size: 13px; }
+html.mob #lobby.home .m4 .ghost, html.mob #lobby.home .hFoot .ghost { min-height: 44px; font-size: 12px; letter-spacing: .06em; }
+html.mob #lobby.home .share { display: block; width: 100%; min-height: 56px; margin: 4px 0 10px; border: 1.5px solid #2a1a08; border-radius: 4px; color: #2a1a08; background: radial-gradient(circle at 35% 20%, #f6dc95, #c49a45 55%, #8a6a2a); font: 700 16px var(--label); letter-spacing: .06em; }
+html.mob #lobby.home .share[hidden] { display: none; }
+html.mob #lobby.home #closeRoom { width: 100%; margin-top: 8px; }
+html.mob #lobby.home .invite .link { font-size: 12px; }
+/* The corners and the foot. */
+html.mob #lobby.home .accountBar { top: calc(4px + var(--m-in-t)); }
+html.mob #lobby.home .accountBar { left: 10px; border-width: 0 20px; padding: 5px 0; gap: 4px; }
+html.mob #lobby.home .accountBar.setBar { left: auto; right: 10px; margin: 0; }
+html.mob #lobby.home .accountBar .ins { width: 34px; height: 34px; margin: 0 0 0 -8px; }
+html.mob #lobby.home .accountBar .who { display: none; } /* the name stands in its own row below */
+html.mob #lobby.home .accountBar button.plate { min-height: 44px; font-size: 12px; letter-spacing: .04em; border-width: 0 16px; min-width: 48px; justify-content: center; }
+html.mob #lobby.home #homeSet { font-size: 22px; }
+html.mob #lobby.home .homeMenu { top: calc(66px + var(--m-in-t)); right: 8px; max-height: calc(100dvh - 90px); box-sizing: border-box; overflow: auto; }
+html.mob #lobby.home .homeMenu .opt { font-size: 12px; }
+html.mob #lobby.home .homeMenu .seg button { min-height: 44px; font-size: 13px; letter-spacing: .04em; }
+html.mob #lobby.home .homeMenu .vols label { font-size: 12px; letter-spacing: .04em; min-height: 44px; }
+html.mob #lobby.home .homeMenu .vols input { height: 44px; }
+html.mob #lobby.home .instBox { margin-top: 14px; } html.mob #lobby.home .instBox .ghost { width: 100%; } html.mob #lobby.home .instBox [hidden] { display: none; }
+html.mob #lobby.home .instBox .instHow { font: 400 15px/1.35 var(--body); letter-spacing: 0; text-transform: none; }
+html.mob #lobby.home .hFoot { position: absolute; bottom: calc(6px + var(--m-in-b)); margin: 0; padding: 0 8px; gap: 6px; flex-wrap: nowrap; }
+html.mob #lobby.home .hFoot .ghost { flex: 1; padding: 0 4px; }
+html.mob #lobby.home .version { display: none; }
+html.mob #lobby.home .homeMenu .version { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: center; margin: 8px 0 0; font-size: 12px; letter-spacing: .02em; text-transform: none; color: #c9b48a; }
+html.mob #lobby.home .homeMenu .version a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+@media (orientation: landscape) and (max-height: 540px) {
+  html.mob #lobby.home .dock { left: auto; right: calc(8px + var(--m-in-r)); width: min(420px, 50vw); bottom: calc(6px + var(--m-in-b)); }
+  html.mob #lobby.home .m4 .card { max-height: calc(100dvh - 72px - var(--m-in-b)); }
+  html.mob #lobby.home .accountBar { left: calc(10px + var(--m-in-l)); } html.mob #lobby.home .accountBar.setBar { left: auto; right: calc(10px + var(--m-in-r)); }
+  html.mob #lobby.home .homeMenu { right: calc(8px + var(--m-in-r)); max-height: calc(100dvh - 78px - var(--m-in-b)); }
+  html.mob #lobby.home .m4 .acc .tab, html.mob #lobby.home .m4 .who, html.mob #lobby.home .m4 .codeBox { min-height: 44px; }
+  html.mob #lobby.home .m4 .goWave, html.mob #lobby.home.resuming .m4 .goWave { height: 48px; }
+  html.mob #lobby.home .m4 .card { padding-bottom: 8px; }
+  html.mob #lobby.home .m4 .acc.open { min-height: 118px; }
+  html.mob #lobby.home .m4 .card:has(.acc.open) .acc:not(.open), html.mob #lobby.home .m4 .card:has(.acc.open) .who, html.mob #lobby.home .m4 .card:has(.acc.open) .resume { display: none; }
+  html.mob #lobby.home .resume { padding: 6px 0; } html.mob #lobby.home #resumeGo { min-height: 48px; padding: 2px 12px; }
+  html.mob #lobby.home .m4 .invite { padding: 4px 0 0; } html.mob #lobby.home .m4 .invite .num, html.mob #lobby.home .m4 .invite .link { display: none; }
+  html.mob #lobby.home .drums span { height: 42px; font-size: 24px; } html.mob #lobby.home .share { min-height: 46px; margin-bottom: 6px; } html.mob #lobby.home #closeRoom { margin-top: 6px; }
+  html.mob #lobby.home .m4 .hStatus:not(:empty) { padding: 4px 0 0; font-size: 13px; line-height: 1.15; }
+  html.mob #lobby.home .logoBox { left: var(--m-in-l); top: 62px; bottom: calc(62px + var(--m-in-b)); height: auto; width: calc(46vw - var(--m-in-l) - var(--m-in-r)); transform: none; }
+  html.mob #lobby.home .hFoot { left: var(--m-in-l); right: auto; width: calc(46vw - var(--m-in-l) - var(--m-in-r)); box-sizing: border-box; }
+}

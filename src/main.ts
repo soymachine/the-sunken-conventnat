@@ -1,34 +1,42 @@
 // Controller: lobby → session → one Client driving the scene and the HUD.
 import './ui/fonts';
 import './ui/hud.css';
-import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, roleOf } from './game/engine';
+import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, roleOf, turnEnder } from './game/engine';
 import { PHRASES, SEA_WATER, cleanName, isPhrase } from './game/phrases';
 import { recordMatch } from './net/account';
 import { ITEMS, Item } from './game/powerups';
 import { CellResult, Dir, Ship, Way, ZONE, ahead, attackCells, bowCell, cellName, clampZone, fits, flooded, headingOf, inBoard, legalPlacement, pivotCell, randomFleet, shipAt, shipCells, turned, MAELSTROM_ROUND, N, becalmed } from './game/rules';
 import { verify } from './game/verify';
-import { QuickMatch, createRoom, firebaseConfigured, joinRoom, quickMatch } from './net/firebase';
-import { LocalSession, Session } from './net/session';
+import { QuickMatch, createRoom, firebaseConfigured, joinRoom, keepSeat, quickMatch, relink } from './net/firebase';
+import { LocalSession, SavedBattle, Session } from './net/session';
 import { Cell, Ghost, Highlight, SeaScene } from './render/scene';
 import { Sfx } from './ui/audio';
-import { getLang, startI18n, tr } from './ui/i18n';
+import { getLang, startI18n, touchWords, tr } from './ui/i18n';
 import { boot } from './ui/boot';
 import { installErrorReporting } from './net/errors';
 import { PAL, setColourBlind } from './ui/palette';
 import { Tutorial } from './ui/tutorial';
 import { setCursorRotation } from './ui/cursors';
-import { HelmOpt, Hud, Mode } from './ui/hud';
+import { HelmOpt, Hud, HudHandlers, Mode } from './ui/hud';
+import { Table, tableKind } from './ui/table';
+import { installed, keepAwake, phonePage } from './ui/app';
+import { atOnce } from './ui/aiming';
+import type { TouchPlay } from './ui/mobile/play';
 import { Lobby } from './ui/lobby';
 
 const INK = 0x0d0b08, FOG = 0xcfc4a8;
+// The desk, or the phone's table (?ui=mobile).
+const mobile = tableKind() === 'mobile';
+if (mobile) { phonePage(); touchWords(); keepSeat(); }
 // Spanish or English, chosen in Settings (or from the browser's language at first).
 startI18n();
-void boot();
+void boot(mobile);
 const canvas = document.getElementById('sea') as HTMLCanvasElement;
 installErrorReporting(canvas);
-const scene = new SeaScene(canvas);
+const scene = new SeaScene(canvas, mobile);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const sfx = new Sfx();
+const sfx = new Sfx(mobile);
+if (mobile) keepAwake(() => !!session && c.pub.phase !== 'over');
 scene.sound = (s) => sfx.play(s);
 scene.onSpectacle = (r, secs) => hud.standAside(r, secs);
 scene.rain = (on) => sfx.setRain(on);
@@ -71,7 +79,7 @@ const HINTS: Record<string, string> = {
   current: 'Sea Current — click towards the side of your chart the fleet should drift to.',
 };
 
-const hud = new Hud({
+const handlers: HudHandlers = {
   mode: (m) => { sfx.play('click'); setMode(m); },
   mute: () => sfx.toggle(),
   quality: (q) => scene.setQuality(q),
@@ -96,12 +104,12 @@ const hud = new Hud({
   tutorial: () => { Tutorial.reset(); if (session instanceof LocalSession) { tutorial.start(c); refresh(); } else hud.log('The tutorial will guide your next battle against the machine.'); },
   note: (text) => { if (!c.note(text)) hud.log('One bottle a turn: yours is already cast.', 'bad'); },
   letterRead: () => scene.clearBottles(),
-  buy: (item) => { if (c.buy(item)) setMode(item === 'winds' ? mode : item); },
+  buy: (item) => { if (c.buy(item) && !mobile) setMode(item === 'winds' ? mode : item); },
   endTurn: () => void endMyTurn(),
-  shuffle: () => { if (canPlace()) { c.ships = randomFleet(Math.random, c.role); selected = lifted = null; refresh(); } },
-  rotate: rotateLifted,
+  shuffle: () => { if (canPlace()) { c.ships = randomFleet(Math.random, c.role); selected = lifted = handled = null; refresh(); } },
+  rotate: () => (mobile ? turnShip() : rotateLifted()),
   turnAim: () => turnAim(),
-  ready: () => { if (!canPlace() || lifted) return; if (!legalPlacement(c.ships)) hud.log('The merchantman must start in the Colony: columns A to C.', 'bad'); else void c.ready(); },
+  ready: () => { if (mobile && lifted) setDown(); if (!canPlace() || lifted) return; if (!legalPlacement(c.ships)) hud.log('The merchantman must start in the Colony: columns A to C.', 'bad'); else void c.ready(); },
   leave,
   // The other captain has been gone too long: take the battle.
   claim: () => { if (session?.code && !foeOnline && c.claimForfeit()) hud.log('You claim the battle: the other captain has left the sea.', 'good'); },
@@ -118,7 +126,38 @@ const hud = new Hud({
     if (session?.code) { void session.askRematch?.(); return; }
     if (!lastBot) return; const b = lastBot; leave(); void start(new LocalSession(b.mode, 700, Math.random, true), b.name);
   },
-});
+};
+/** The phone's table, with its controller; null on the desk. Its code is only fetched where it is used. */
+let touch: TouchPlay | null = null;
+let phoneSteps: ConstructorParameters<typeof Tutorial>[2];
+const hud: Table = mobile ? await layMobile() : new Hud(handlers);
+async function layMobile(): Promise<Table> {
+  const [{ MobileHud }, { TouchPlay }, guided] = await Promise.all([import('./ui/mobile/hud'), import('./ui/mobile/play'), import('./ui/mobile/tutorial')]);
+  phoneSteps = guided.phoneSteps;
+  const h = new MobileHud(handlers);
+  touch = new TouchPlay({
+    client: () => (session ? c : null), mode: () => mode, selected: () => selected, busy: () => busy,
+    setMode: (m) => setMode(m), act: (cell) => battleClick(cell), point: (cell) => { hover = cell; },
+    deselect: () => { if (c?.pub.phase === 'battle') { selected = null; preview = null; } },
+    sailTo: (cell) => {
+      const t = steering() ? sailTargets(selected!).find((q) => q.cell.x === cell.x && q.cell.y === cell.y) : undefined;
+      if (t) steerTo(t.delta, t.steps);
+      return !!t;
+    },
+    arrow: () => aimArrow(), heading: (cell) => currentDir(cell.x, cell.y),
+    canPlace: () => canPlace(), lifted: () => !!lifted,
+    lift: (cell) => { placementClick(cell); return !!lifted; },
+    carry: (cell) => { hover = cell; moveLifted(cell); refresh(); },
+    drop: () => setDown(),
+    refresh: () => refresh(),
+  }, h, scene, canvas);
+  // No full screen where the browser has none (iPhone), nor once installed.
+  if (installed() || !document.documentElement.requestFullscreen) document.getElementById('fullMenu')!.style.display = 'none';
+  // Nothing is drawn while the port or an open book hides the charts.
+  const port = document.getElementById('lobby')!;
+  scene.covered = () => !port.hidden || !!document.querySelector('.guide, .shipViewer');
+  return h;
+}
 let lastBot: { name: string; mode: Session['mode'] } | null = null;
 /** The quick match under way, if any. */
 let seeking: QuickMatch | null = null;
@@ -156,7 +195,7 @@ async function follow(s: Session, code: string) {
 }
 function switchTo(old: Session, ns: Session) {
   rematchStop?.(); rematchStop = null; rematchBusy = false;
-  try { localStorage.removeItem(storeKey()); } catch { /* ignore */ }
+  try { localStorage.removeItem(storeKey()); localStorage.removeItem(seatKey()); } catch { /* ignore */ }
   old.finished?.(); old.close();
   if (ns.code) location.hash = ns.code;
   void start(ns, captainName);
@@ -171,7 +210,7 @@ const tutorial = new Tutorial((side) => {
   const pts = [[0, 0], [N - 1, 0], [0, N - 1], [N - 1, N - 1]].map(([x, y]) => scene.screen({ side, x, y }));
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x = Math.min(...xs) - 20, y = Math.min(...ys) - 20;
   return { x, y, w: Math.max(...xs) + 20 - x, h: Math.max(...ys) + 20 - y };
-}, () => hud.heralding || !!document.querySelector('.cmdModal') || !session);
+}, () => hud.heralding || !!document.querySelector('#hud.m-panel, #hud.m-helm, #hud[data-sheet]') || !!document.querySelector('.cmdModal') || !session, phoneSteps);
 // The note also follows what changes between redraws (the turn ribbon passing, a card rising).
 setInterval(() => { if (session && tutorial.active) tutorial.update(c); }, 400);
 const lobby = new Lobby({
@@ -187,10 +226,8 @@ const lobby = new Lobby({
     lobby.busy(true);
     try {
       const s = await createRoom(mode);
-      lobby.showCode(s.code);
       location.hash = s.code;
-      await s.guest();
-      start(s, name);
+      await sit(s, name);
     } catch (e) { lobby.busy(false); lobby.status((e as Error).message, true); }
   },
   // The quick match: look for any captain on the same kind of battle; the panel shows the time and the queue.
@@ -210,17 +247,102 @@ const lobby = new Lobby({
     } catch (e) { lobby.status((e as Error).message || 'The online match failed. Try again.', true); }
     finally { clearInterval(tick); if (seeking === q) seeking = null; lobby.seek(null); lobby.busy(false); }
   },
+  closeRoom: () => {
+    const s = hosting; hosting = null;
+    void s?.abandon?.();
+    history.replaceState(null, '', location.pathname + location.search);
+    lobby.status(''); lobby.show(true);
+  },
+  resume: () => resume(),
+  forget: () => { try { const l = lastRoom(); localStorage.removeItem(SOLO); localStorage.removeItem(ROOM); if (l) localStorage.removeItem(l.key); } catch { /* ignore */ } offerResume(); },
   cancelQuick: () => { const q = seeking; seeking = null; q?.cancel(); lobby.seek(null); lobby.busy(false); },
   join: async (name, code) => {
     lobby.busy(true);
     lobby.status('Hailing the room…');
-    try { const s = await joinRoom(code); location.hash = code; start(s, name); }
+    try { const s = await joinRoom(code); location.hash = code; await sit(s, name); }
     catch (e) { lobby.busy(false); lobby.status((e as Error).message, true); }
   },
-}, firebaseConfigured);
+}, firebaseConfigured, mobile);
 
 const storeKey = () => (session?.code ? `tsc:room:${session.code}:${session.me}` : '');
-function save() { const k = storeKey(); if (k) try { localStorage.setItem(k, JSON.stringify(c.snapshot())); } catch { /* ignore */ } }
+function save() {
+  const s = session, k = storeKey();
+  if (!s) return;
+  try {
+    if (k) {
+      localStorage.setItem(k, JSON.stringify(c.snapshot()));
+      if (mobile && c.pub.phase !== 'over') localStorage.setItem(ROOM, JSON.stringify({ code: s.code, key: k, t: Date.now(), name: captainName, foe: c.foeSide.name, mode: s.mode }));
+    } else if (mobile && s instanceof LocalSession) {
+      if (c.pub.phase === 'battle') localStorage.setItem(SOLO, JSON.stringify(s.keep(c, __APP_VERSION__)));
+      else localStorage.removeItem(SOLO);
+    }
+  } catch { /* ignore */ }
+}
+/** Save once whatever is being done has finished: against the machine, a message and all its answers. */
+let saving = false;
+const saveSoon = () => { if (saving) return; saving = true; queueMicrotask(() => { saving = false; save(); }); };
+
+/* ---------- taking a battle up again ---------- */
+// A phone may close the page while its captain is in another app. A room's address brings them straight back (its code
+// is in it); opened afresh, the port offers the battle that was left, online or against the machine.
+const SOLO = 'tsc:solo', ROOM = 'tsc:last', DAY = 24 * 3600_000;
+const readJson = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) || 'null') as T | null; } catch { return null; } };
+type LastRoom = { code: string; key: string; t: number; name: string; foe: string; mode: Session['mode'] };
+const lastRoom = () => { const l = readJson<LastRoom>(ROOM); return l && firebaseConfigured && Date.now() - l.t < DAY ? l : null; };
+/** A battle kept by another version of the game may not replay the same: it is let go. */
+const lastSolo = () => { const l = readJson<SavedBattle>(SOLO); return l && l.v === __APP_VERSION__ && Date.now() - l.t < 7 * DAY ? l : null; };
+function offerResume() {
+  if (!mobile) return;
+  const room = lastRoom(), solo = room ? null : lastSolo();
+  lobby.resume(room ? { foe: room.foe || 'Your rival', mode: room.mode } : solo ? { foe: 'The machine', mode: solo.mode } : null);
+}
+function resume() {
+  const room = lastRoom(), solo = lastSolo();
+  if (room) {
+    lobby.busy(true); lobby.status(`Returning to room ${room.code}…`);
+    joinRoom(room.code).then((s) => { location.hash = room.code; return sit(s, room.name); })
+      .catch((e) => { try { localStorage.removeItem(ROOM); } catch { /* ignore */ } offerResume(); lobby.busy(false); lobby.status((e as Error).message, true); });
+  } else if (solo) { lastBot = { name: solo.name, mode: solo.mode }; void start(new LocalSession(solo.mode, 700, Math.random, true, solo), solo.name); }
+}
+
+/** The room this captain has opened and is waiting in. */
+let hosting: Session | null = null;
+/** Take a seat: a host whose rival has not come yet (or who reloaded meanwhile) waits in port with the room's code. */
+async function sit(s: Session, name: string) {
+  if (s.seated === false) {
+    hosting = s;
+    lobby.busy(true); lobby.showCode(s.code!);
+    await s.guest!();
+    if (hosting !== s) return;
+    hosting = null;
+  }
+  await start(s, name);
+}
+
+// One seat, one page: if the same captain's battle is opened in another tab, this one lets it go. Two pages answering
+// for one fleet would tell the rival different things.
+const PAGE = Math.random().toString(36).slice(2);
+const seatKey = () => (session?.code ? `tsc:seat:${session.code}:${session.me}` : '');
+function yieldSeat() {
+  const k = seatKey();
+  if (!k) return;
+  let holder: string | null = PAGE;
+  try { holder = localStorage.getItem(k); } catch { /* storage unavailable */ }
+  if (!holder || holder === PAGE) return;
+  session!.close(); session = null; stopCountdown();
+  history.replaceState(null, '', location.pathname + location.search);
+  hud.show(false); lobby.show(true); soundtrack();
+  lobby.status('This battle goes on in another tab.');
+}
+addEventListener('tsc:lang', () => offerResume());
+addEventListener('storage', (e) => { if (e.key && e.key === seatKey()) yieldSeat(); });
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); save(); return; }
+  yieldSeat();
+  if ((session?.code || hosting) && hiddenAt && Date.now() - hiddenAt > 15_000) relink();
+  if (session) refresh();
+});
 
 /**
  * True when this page's art is no longer on the site: a tab left open across several deploys. Checked as a game
@@ -233,19 +355,19 @@ async function artGone() {
 async function start(s: Session, name: string) {
   if (await artGone()) { location.reload(); return; }
   session = s; captainName = name; rematchStop?.(); rematchStop = null; rematch = { mine: false, theirs: false };
-  c = new Client(s.me, s.seed, (m) => s.send(m), Math.random, name, s.mode);
-  let snap: Snapshot | null = null;
-  try { snap = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch { /* ignore */ }
+  c = new Client(s.me, s.seed, (m) => { s.send(m); saveSoon(); }, Math.random, name, s.mode);
+  const snap = s instanceof LocalSession ? s.saved?.me ?? null : readJson<Snapshot>(storeKey());
+  if (s.code) try { localStorage.setItem(seatKey(), PAGE); } catch { /* ignore */ }
   if (snap) c.restore(snap);
-  mode = 'fire'; selected = lifted = null; busy = false; queue.length = 0; foeOnline = true; flying.clear();
-  scene.reset();
+  mode = 'fire'; selected = lifted = handled = null; busy = false; queue.length = 0; foeOnline = true; flying.clear();
+  scene.reset(); touch?.reset();
   seen.storm = seen.tide = seen.ring = 0; seen.seals = -1;
   hud.clearLog();
   hud.log(s.code ? `Room ${s.code}. Arrange your fleet, then turn the capstan.` : 'Arrange your fleet, then turn the capstan.');
   c.onNote = (t) => hud.log(t, 'good');
   c.onDrift = (ships) => hud.log(L(`The maelstrom's current drives ${names(ships).replace(/^Your/, 'your')} in to open water.`, `La corriente del Maelstrom arrastra ${toObj(ships)} hacia aguas abiertas.`), '');
   c.onChange = (m, ok, replay) => {
-    save();
+    saveSoon();
     if (!ok) return;
     if (replay) { quiet = true; refresh(); quiet = false; return; }
     if (m.t === 'result') for (const r of m.results) for (const [x, y] of r.skip ? [[r.x, r.y], r.skip] : [[r.x, r.y]]) flying.add(`${m.by === c.me ? 'own' : 'enemy'}:${x},${y}`);
@@ -289,7 +411,7 @@ async function start(s: Session, name: string) {
     c.receive(screen(m));
   }, (on) => { if (!on && foeOnline) foeGoneAt = performance.now(); foeOnline = on; refresh(); paintRematch(); });
   // The first battle against the machine is guided, once.
-  if (s instanceof LocalSession && !Tutorial.seen()) tutorial.start(c); else if (tutorial.active) tutorial.stop(false);
+  if (s instanceof LocalSession && !s.saved && !Tutorial.seen()) tutorial.start(c); else if (tutorial.active) tutorial.stop(false);
   Object.assign(window, { __client: c, __screen: (cell: Cell) => scene.screen(cell), __bot: (s as LocalSession).bot });
 }
 
@@ -328,7 +450,7 @@ function recordBattle(fair?: boolean) {
 function leave() {
   stopCountdown();
   if (tutorial.active) tutorial.stop(false);
-  try { localStorage.removeItem(storeKey()); } catch { /* ignore */ }
+  try { localStorage.removeItem(storeKey()); localStorage.removeItem(seatKey()); localStorage.removeItem(session?.code ? ROOM : SOLO); } catch { /* ignore */ }
   rematchStop?.(); rematchStop = null;
   // Online, this captain is done with the room; once both are, it is deleted.
   session?.finished?.();
@@ -338,6 +460,7 @@ function leave() {
   hud.show(false);
   lobby.status('');
   lobby.show(true);
+  offerResume();
   soundtrack();
 }
 
@@ -354,6 +477,7 @@ async function drain() {
   while (queue.length) {
     const m = queue.shift()!;
     const mine = m.by === c.me;
+    await touch?.follow(m, mine);
     if (m.t === 'kraken') { sfx.play('roar'); refresh(); await wait(1300); }
     // A bottle drifts across; one that reaches my waters unrolls its letter when it lands.
     if (m.t === 'note') {
@@ -375,8 +499,9 @@ async function drain() {
     if (m.t === 'claim' && mine) scene.coins({ side: 'own', x: m.x, y: m.y }, true);
     if (m.t === 'move' && mine) sfx.play('creak');
     if (m.t === 'buy' && mine) sfx.play('coin');
-    if (m.t === 'endTurn' && c.myTurn) sfx.play('bell');
-    if (m.t === 'endTurn' && !c.myTurn && mine) sfx.play('hourglass');
+    const ender = turnEnder(m);
+    if (ender !== null && c.myTurn) sfx.play('bell');
+    if (ender === c.me && !c.myTurn) sfx.play('hourglass');
     describe(m, mine);
     refresh();
   }
@@ -470,6 +595,9 @@ function describe(m: Msg, mine: boolean) {
       break;
     case 'powerResult': hud.log(mine ? `The Corsair has your merchantman's column: ${cellName(m.col, 0)[0]}.` : `Dead Reckoning: the merchantman is in column ${cellName(m.col, 0)[0]}.`, mine ? 'bad' : 'good'); break;
     case 'order': if (!mine) hud.log(`${foe} fulfils secret orders: ${m.reward} doubloons.`); break;
+    case 'timeout':
+      hud.log(mine ? `${foe} let the glass run out: their turn is over.` : 'Your glass ran out while you were away: your turn is over.', mine ? '' : 'bad');
+    // falls through
     case 'endTurn':
       if (c.pub.current === 0 && c.pub.phase === 'battle') hud.log(`Round ${c.pub.round}`, 'head');
       weather();
@@ -527,6 +655,7 @@ const myTurn = () => !!session && c.can() && !busy;
 
 /** Which way a card that strikes in a line will lie: the R key, or the button on small screens. */
 function turnAim() { if (mode === 'double') dblDir = (dblDir + 1) % 4; else aimDir = aimDir === 'h' ? 'v' : 'h'; refresh(); }
+const aimArrow = () => (!myTurn() ? '' : mode === 'double' ? '→↓←↑'[dblDir] : ['broadside', 'fireship', 'sound'].includes(mode) ? (aimDir === 'h' ? '↔' : '↕') : '');
 function setMode(m: Mode) {
   if (m === 'power') { c.power(); return; }
   if (m === 'winds') { c.winds(); return; }
@@ -665,16 +794,29 @@ function soundtrack() {
 /* ---------- the turn's clock, and (online) the link to the other captain ---------- */
 // A turn lasts TURN_SECONDS of its mode; in the last seconds the clock ticks, and at 0 your turn ends by itself.
 // Against the machine it runs too, but not in the guided first battle, and it stops while the tab is hidden.
-let turnStart = performance.now(), lastTick = -1, foeGoneAt = 0;
+// Online it is measured by the server's clock, from the message that opened the turn: neither a reload nor a phone that
+// slept starts it again. `held` is the time the glass has stood still on this screen (shots and sinkings playing out).
+// A turn whose time is up and whose captain's own game does not end it (a locked phone) is closed by the other's, after
+// a margin for their link and their animations: short once they are known to be gone, longer while they seem present.
+let turnStart = performance.now(), held = 0, beat = performance.now(), lastTick = -1, foeGoneAt = 0;
+const GRACE_GONE = 10, GRACE_HERE = 25;
+/** Seconds of this turn gone by. */
+function elapsed() {
+  const p = c.pub, now = session?.now?.();
+  if (now === undefined || p.turnAt === undefined) return (performance.now() - turnStart) / 1000;
+  return Math.max(0, (p.pending ? p.askedAt ?? now : now) - p.turnAt - held) / 1000;
+}
 const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 setInterval(() => {
-  const online = !!session?.code;
+  const online = !!session?.code, now = performance.now(), dt = Math.min(1500, now - beat);
+  beat = now;
   if (!session || !c || c.pub.phase !== 'battle' || (!online && tutorial.active)) hud.setClock(null);
   else {
     // The glass stops while a shot or a sinking plays out (and, against the machine, while the tab is hidden).
-    if (busy || (!online && document.hidden)) turnStart += 250;
+    if (busy || (!online && document.hidden)) { turnStart += dt; if (!c.pub.pending) held += dt; }
     const total = TURN_SECONDS[session.mode], warn = Math.min(15, Math.round(total / 3));
-    const left = Math.max(0, total - (performance.now() - turnStart) / 1000);
+    const left = Math.max(0, total - elapsed());
+    if (online && !c.myTurn && !busy && elapsed() > total + (foeOnline ? GRACE_HERE : GRACE_GONE)) c.callTime();
     hud.setClock(left, total, c.myTurn, warn);
     if (c.myTurn && left > 0 && left <= warn && Math.ceil(left) !== lastTick) { lastTick = Math.ceil(left); sfx.play('tick'); }
     if (c.myTurn && left <= 0 && c.can() && !busy) { hud.log('The glass ran out: your turn is over.', 'bad'); c.endTurn(); }
@@ -702,7 +844,8 @@ function refresh() {
   soundtrack();
   if (!session) return;
   refreshHud();
-  hud.aim(!myTurn() ? '' : mode === 'double' ? '→↓←↑'[dblDir] : ['broadside', 'fireship', 'sound'].includes(mode) ? (aimDir === 'h' ? '↔' : '↕') : '');
+  hud.aim(aimArrow());
+  touch?.sync();
   tutorial.update(c);
   const invalid = !!lifted && (!fits(c.ships, selected!, selected!.id) || !legalPlacement(c.ships));
   const convoy = c.role === 'classic' ? undefined : { side: c.role === 'admiral' ? 'own' as const : 'enemy' as const, zone: c.role === 'admiral' && c.pub.phase === 'placement' };
@@ -710,7 +853,7 @@ function refresh() {
   scene.setTurn(c.pub.phase !== 'battle' || c.myTurn);
   // Announce each new turn once, with a ribbon across the screen.
   const turnKey = c.pub.phase === 'battle' ? `${c.pub.round}:${c.pub.current}` : '';
-  if (turnKey !== lastTurnKey) { turnStart = performance.now(); lastTick = -1; }
+  if (turnKey !== lastTurnKey) { turnStart = performance.now(); held = 0; lastTick = -1; }
   if (turnKey && turnKey !== lastTurnKey && !quiet) hud.herald(c.myTurn ? 'Your turn' : 'The enemy moves', `Round ${c.pub.round} · ${(c.pub.wind ?? 0) < 0 ? 'flat calm' : `wind ${['east', 'south', 'west', 'north'][c.pub.wind ?? 0]}`}`, c.myTurn);
   if (turnKey && turnKey !== lastTurnKey) hud.setHint(c.myTurn ? HINTS[mode] || '' : 'The enemy is at the helm. Watch your waters…');
   lastTurnKey = turnKey;
@@ -724,6 +867,8 @@ function refresh() {
   if (lifted && selected) for (const [x, y] of shipCells(selected)) if (inBoard(x, y)) hl.push({ side: 'own', x, y, color: invalid ? PAL.wax : 0xfff4d6, opacity: invalid ? 0.5 : 0.6 });
   if (myTurn() && hover) {
     const { side, x, y } = hover;
+    // On the phone the finger hides the square: its row and column show where the sight lies.
+    if (touch && !['squall', 'current', 'gale', 'pact'].includes(mode)) for (let k = 0; k < N; k++) { if (k !== x) hl.push({ side, x: k, y, color: PAL.amber, opacity: 0.26 }); if (k !== y) hl.push({ side, x, y: k, color: PAL.amber, opacity: 0.26 }); }
     if (side === 'enemy') {
       // Drowned water cannot be fired on: the square shows dark instead of red.
       if (mode === 'fire' || mode === 'chain') hl.push({ ...hover, color: afloat(c.pub, x, y) ? PAL.wax : INK, opacity: 0.55 });
@@ -770,7 +915,7 @@ function refresh() {
   // The helm bar beside the selected ship, and the way to take back a move.
   if (steering()) {
     const [mx, my] = shipCells(selected!)[Math.floor(selected!.len / 2)], at = scene.screen({ side: 'own', x: mx, y: my });
-    hud.helmBar({ x: at.x, y: at.y, opts: helmOpts(selected!) }, { pick: (id) => steer(id as Helm), hover: (id) => { preview = id as Helm | null; refresh(); } });
+    hud.helmBar({ x: at.x, y: at.y, name: selected!.cls, opts: helmOpts(selected!) }, { pick: (id) => steer(id as Helm), hover: (id) => { preview = id as Helm | null; refresh(); } });
   } else { preview = null; hud.helmBar(null); }
   hud.undoButton(c.pub.phase === 'battle' && c.canUndo(), undoMove);
 }
@@ -791,13 +936,36 @@ function rotateLifted() {
   if (hover) moveLifted(hover);
   refresh();
 }
+/** The phone's table: the ship last touched, which its turn button turns even after she is set down. */
+let handled: Ship | null = null;
+/** Turn her a quarter where she lies, or on the nearest water where she fits that way round. */
+function turnShip() {
+  if (!canPlace()) return;
+  const s = selected ?? handled;
+  if (!s || !c.ships.includes(s)) { hud.log(L('Touch a ship first, then turn her.', 'Toca antes el barco que quieras girar.')); return; }
+  const h = (headingOf(s) + 1) % 4, was = { x: s.x, y: s.y, dir: s.dir, rev: s.rev };
+  Object.assign(s, { dir: h % 2 === 0 ? 'h' : 'v', rev: h >= 2 });
+  const spots: { x: number; y: number }[] = [];
+  for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) spots.push({ x, y });
+  const far = (q: { x: number; y: number }) => Math.abs(q.x - was.x) + Math.abs(q.y - was.y);
+  spots.sort((a, b) => far(a) - far(b));
+  if (!spots.some((q) => { Object.assign(s, q); return fits(c.ships, s, s.id) && legalPlacement(c.ships); })) Object.assign(s, was);
+  refresh();
+}
+/** Set the lifted ship down where she is, if she may lie there. */
+function setDown() {
+  const ok = !!lifted && !!selected && fits(c.ships, selected, selected.id) && legalPlacement(c.ships);
+  if (ok) selected = lifted = null;
+  refresh();
+  return ok;
+}
 function placementClick(cell: Cell) {
   if (cell.side !== 'own' || !canPlace()) return;
   if (lifted && selected) {
     if (fits(c.ships, selected, selected.id) && legalPlacement(c.ships)) selected = lifted = null;
   } else {
     const at = shipAt(c.ships, cell.x, cell.y);
-    if (at) { selected = at.ship; lifted = { x: at.ship.x, y: at.ship.y, dir: at.ship.dir, rev: !!at.ship.rev }; grab = at.idx; }
+    if (at) { selected = handled = at.ship; lifted = { x: at.ship.x, y: at.ship.y, dir: at.ship.dir, rev: !!at.ship.rev }; grab = at.idx; }
   }
   refresh();
 }
@@ -877,8 +1045,11 @@ function pointerFor() {
 function headwind(s: Ship) { return !s.sunk && (becalmed(s, c.pub.wind) ?? '').includes('into the wind'); }
 
 /* ---------- input ---------- */
+/** On the desk a click on the charts is an order (the phone aims first: see ui/mobile/play.ts). */
+const aim = atOnce(battleClick);
+// The phone's table has no pointer to follow, only touches.
 canvas.addEventListener('pointermove', (e) => {
-  if (!session) return;
+  if (!session || touch) return;
   const cell = scene.pick(e);
   if (cell?.side === hover?.side && cell?.x === hover?.x && cell?.y === hover?.y) return;
   hover = cell;
@@ -888,6 +1059,7 @@ canvas.addEventListener('pointermove', (e) => {
 /** A small note beside the pointer explaining the flotsam on a square. */
 const tip = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'tip', hidden: true }));
 canvas.addEventListener('pointermove', (e) => {
+  if (touch) return;
   const t = session && hover && c.pub.phase !== 'over' ? c.pub.treasures.find((q) => q.side === c.me && hover!.side === 'own' && q.x === hover!.x && q.y === hover!.y) : undefined;
   tip.hidden = !t;
   // Over one of your own ships (and no flotsam there): her name, state and speciality.
@@ -905,7 +1077,7 @@ canvas.addEventListener('pointerleave', () => { tip.hidden = true; hud.shipTip(n
 // Right-click on one of your ships offers the other manoeuvre beside her: Turn while sailing, Sail while turning.
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  if (!session || c.pub.phase !== 'battle' || !myTurn()) return;
+  if (!session || touch || c.pub.phase !== 'battle' || !myTurn()) return;
   const cell = scene.pick(e);
   const at = cell && cell.side === 'own' ? shipAt(c.ships, cell.x, cell.y) : null;
   if (!at || at.ship.sunk) { hud.shipMenu(null); return; }
@@ -916,7 +1088,7 @@ canvas.addEventListener('contextmenu', (e) => {
 });
 canvas.addEventListener('pointerdown', (e) => { if (e.button === 0) hud.shipMenu(null); });
 canvas.addEventListener('click', (e) => {
-  if (!session || e.button !== 0) return;
+  if (!session || touch || e.button !== 0) return;
   const cell = scene.pick(e);
   if (!cell) return;
   hover = cell;
@@ -924,7 +1096,7 @@ canvas.addEventListener('click', (e) => {
   else if (c.pub.phase === 'battle') {
     // A special card that did something flies from the hand to where it was played.
     const m = mode, sent = c.sent, card = ['fire', 'sail', 'turn'].includes(m) ? null : hud.snapCard(m);
-    battleClick(cell);
+    aim.tap(cell);
     if (card && c.sent > sent) hud.flyCard(card, e.clientX, e.clientY);
   }
 });
@@ -954,6 +1126,7 @@ addEventListener('keydown', (e) => {
 
 hud.show(false);
 lobby.show(true);
+offerResume();
 // The port has its own music from the start (it plays once the page has been clicked: browsers wait for that).
 soundtrack();
 // A room code in the address takes you straight back to your seat.
@@ -966,5 +1139,5 @@ if (firebaseConfigured && /^[A-Z0-9]{4}$/.test(invited) && !/^[A-Z0-9]{4}$/.test
 } else if (firebaseConfigured && /^[A-Z0-9]{4}$/.test(wanted)) {
   lobby.busy(true);
   lobby.status(`Returning to room ${wanted}…`);
-  joinRoom(wanted).then((s) => start(s, localStorage.getItem('tsc:name') || 'Captain')).catch((e) => { lobby.busy(false); lobby.status(e.message, true); });
+  joinRoom(wanted).then((s) => sit(s, localStorage.getItem('tsc:name') || 'Captain')).catch((e) => { lobby.busy(false); lobby.status(e.message, true); });
 }

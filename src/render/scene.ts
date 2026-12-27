@@ -41,15 +41,19 @@ export type Sound = 'cannon' | 'splash' | 'hit' | 'clang' | 'sink' | 'coin' | 'g
 
 // Red and amber follow the colour-blind setting (src/ui/palette.ts).
 const C = { ink: 0x0d0b08, get amber() { return PAL.amber; }, parch: 0xe8d5a3, brass: 0xb08d3c, get wax() { return PAL.wax; } };
+/** The page's edges that lie under the table's controls, in CSS pixels. */
+export interface Insets { left: number; right: number; top: number; bottom: number }
 export type Quality = 'auto' | 'high' | 'low';
 /** World position of each chart's (0,0) corner. Stacked on tall screens, side by side on wide ones; worked out
  *  again whenever the charts change size (Blitz plays on smaller ones). */
 let HALF = N / 2;
-let STACKED: Record<Side, { x: number; z: number }> = { enemy: { x: 0, z: 0 }, own: { x: 0, z: 0 } }, ABREAST = STACKED;
+let STACKED: Record<Side, { x: number; z: number }> = { enemy: { x: 0, z: 0 }, own: { x: 0, z: 0 } }, ABREAST = STACKED, APART = STACKED;
 function layOut() {
   HALF = N / 2;
   STACKED = { enemy: { x: -HALF, z: -(N + 0.5) }, own: { x: -HALF, z: 0.5 } };
   ABREAST = { own: { x: -(N + 0.75), z: -HALF }, enemy: { x: 0.75, z: -HALF } };
+  // One chart at a time (the phone's table): far enough apart that the other never shows.
+  APART = { enemy: { x: -HALF, z: -(N + 3) }, own: { x: -HALF, z: 3 } };
 }
 layOut();
 let origin = STACKED;
@@ -369,6 +373,13 @@ export class SeaScene {
   private tempo = 1;
   private flashAmt = 0;
   private extent = { x: HALF, z: N };
+  /** The phone's table shows one chart at a time (null: both), fitted into the part of the page left free. */
+  private solo: Side | null = null;
+  private free: (() => Insets) | null = null;
+  /** How wide a square is on the page, in CSS pixels, with the camera drawn all the way out. */
+  private cellPx = 24;
+  /** The camera gliding from one chart to the other, or in on a square. */
+  private glide: { from: THREE.Vector3; to: THREE.Vector3; fz: number; tz: number; t0: number; ms: number; done: () => void } | null = null;
   private last: View | null = null;
   private quality: 'high' | 'low';
   /** What the player chose: 'auto' lowers the quality by itself on slow machines. */
@@ -379,24 +390,95 @@ export class SeaScene {
   private frames = 0; private slow = 0; private laid = false;
   private time = 0;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  /* ---------- the phone: only what is seen, no oftener than needed ---------- */
+  /** What 'auto' gives up, step by step, when the phone cannot hold 30 pictures a second: sharpness first, then the
+   *  shadows. The step reached is kept, so the next battle starts where this one settled. */
+  private static STEPS: [ratio: number, shadows: boolean][] = [[2, true], [1.6, true], [1.6, false], [1.3, false], [1, false]];
+  private step = 0;
+  private late = 0; private drawn = 0; private since = 0; private lastDraw = 0; private stirred = 0;
+  /** Something covers the whole scene (the port, a book open over it): nothing is drawn until it goes. */
+  covered: () => boolean = () => false;
+  /** True when this turn of the screen is to be drawn: 60 a second under a finger or a moving camera, 30 while the
+   *  sea just rolls, 20 when nobody has touched it for a while. */
+  private due(now: number): boolean {
+    if (this.toWarm) return true;
+    if (this.covered()) return false;
+    const lively = this.quality === 'high' && (now - this.stirred < 400 || !!this.glide || !!this.cine);
+    const idle = now - this.stirred > 25_000 && !this.glide && !this.cine && !this.beats.length && !this.finale.active;
+    return now - this.lastDraw >= 1000 / (lively ? 60 : idle ? 20 : 30) - 4;
+  }
+  /** Keep count of the pictures that came late, and give something up when most of them do. */
+  private pace(now: number) {
+    const gap = now - this.lastDraw; this.lastDraw = now;
+    if (this.qualityPref !== 'auto' || this.step >= SeaScene.STEPS.length - 1) return;
+    if (gap > 600 || !this.drawn) { this.drawn = 1; this.late = 0; this.since = now; return; } // back from a pause
+    if (now - this.stirred > 24_000) return; // slow on purpose
+    this.drawn++; if (gap > 42) this.late++;
+    // Two seconds are enough to tell; one that crawls goes down two steps at once.
+    const took = now - this.since;
+    if (took < 2000 || this.drawn < 8) return;
+    if (this.late > this.drawn / 2) { this.stepTo(this.step + (took / this.drawn > 90 ? 2 : 1)); try { localStorage.setItem('tsc:step', String(this.step)); } catch { /* storage unavailable */ } }
+    this.drawn = this.late = 0;
+  }
+  private stepTo(n: number) {
+    const was = this.shadows();
+    this.step = Math.max(0, Math.min(SeaScene.STEPS.length - 1, n));
+    this.quality = this.qualityPref === 'low' || (this.qualityPref === 'auto' && this.step === SeaScene.STEPS.length - 1) ? 'low' : 'high';
+    this.drawn = this.late = 0;
+    const on = this.shadows();
+    this.sharpness();
+    if (on !== was) {
+      this.renderer.shadowMap.enabled = this.sun.castShadow = on;
+      this.refreshMaterials(); this.toWarm = true;
+    }
+    this.resize();
+  }
+  private shadows() { return this.phone ? this.quality === 'high' && (this.qualityPref === 'high' || SeaScene.STEPS[this.step][1]) : this.quality === 'high'; }
+  /** The chart out of view, and what blows over it, are left out; the sun's shadows follow the chart in view. */
+  private onlySeen() {
+    if (!this.solo) return;
+    const far = HALF * this.zoom + 1.5;
+    (['enemy', 'own'] as Side[]).forEach((side, i) => {
+      const seen = Math.abs(origin[side].z + HALF - this.target.z) < HALF + far;
+      this.seas[side].mesh.visible = this.paperShadows[i].visible = seen;
+      this.shadowPlanes[i].visible = seen && this.shadows();
+      this.weather.show(side, seen);
+    });
+    const at = this.home();
+    if (!this.sun.target.position.equals(at)) { this.sun.target.position.copy(at); this.sun.position.set(at.x - 9, 16, at.z + 8); this.sun.target.updateMatrixWorld(); }
+    // Shadows move slowly: every other picture is enough.
+    if ((this.odd = !this.odd)) this.renderer.shadowMap.needsUpdate = true;
+  }
+  private odd = false;
+  /** How far the sun's shadows are worked out: over both charts, or the only one in view. */
+  private sunReach() {
+    const sc = this.sun.shadow.camera, r = this.phone ? HALF + 4 : N + 3;
+    sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.updateProjectionMatrix();
+  }
+
+  constructor(private canvas: HTMLCanvasElement, private phone = false) {
     const forced = new URLSearchParams(location.search).get('q') as Quality | null;
     let stored: string | null = null;
     try { stored = localStorage.getItem('tsc:quality'); } catch { /* storage unavailable */ }
     this.qualityPref = forced ?? (stored === 'high' || stored === 'low' ? stored : 'auto');
     this.quality = this.qualityPref === 'low' ? 'low' : 'high';
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    if (phone && this.qualityPref === 'auto') {
+      // Never from the very bottom: a phone that was only hot last time gets another chance.
+      try { this.step = Math.max(0, Math.min(SeaScene.STEPS.length - 2, Number(localStorage.getItem('tsc:step')) || 0)); } catch { /* storage unavailable */ }
+    }
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: phone ? 'default' : 'high-performance' });
     this.sharpness();
-    this.renderer.shadowMap.enabled = this.quality === 'high';
+    this.renderer.shadowMap.enabled = this.shadows();
+    if (phone) this.renderer.shadowMap.autoUpdate = false;
     this.scene.background = new THREE.Color(C.ink);
     this.scene.add(this.hemi);
     this.sun.position.set(-9, 16, 8);
-    this.sun.castShadow = this.quality === 'high';
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.castShadow = this.shadows();
+    this.sun.shadow.mapSize.setScalar(phone ? 1024 : 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = -N - 3; sc.right = N + 3; sc.top = N + 3; sc.bottom = -N - 3; sc.near = 1; sc.far = 60;
+    sc.near = 1; sc.far = 60; this.sunReach();
     this.sun.shadow.bias = -0.002;
-    this.scene.add(this.sun);
+    this.scene.add(this.sun, this.sun.target);
     this.scene.add(this.chartTable());
     this.seas = { enemy: new Sea(true), own: new Sea(false) };
     for (const side of ['enemy', 'own'] as Side[]) {
@@ -406,15 +488,17 @@ export class SeaScene {
       shGeo.rotateX(-Math.PI / 2);
       const sh = new THREE.Mesh(shGeo, new THREE.ShadowMaterial({ opacity: 0.32 }));
       sh.receiveShadow = true; sh.userData.lift = 0.03;
-      sh.visible = this.quality === 'high';
+      sh.visible = this.shadows();
       this.shadowPlanes.push(sh);
       this.scene.add(sh);
     }
     this.scene.add(this.marks, this.shipsGroup, this.misc, this.hl, this.fx.group, this.kraken.group, this.weather.group, this.finale.group);
-    if (this.quality === 'high') this.post = new Post(this.renderer, this.scene, this.camera);
+    // The phone goes without the last passes (glow, soft focus, print): they cost more than all the rest together.
+    if (this.quality === 'high' && !phone) this.post = new Post(this.renderer, this.scene, this.camera);
     void loadSinkFx();
     try { if (localStorage.getItem('tsc:style') === 'pixel') this.pixel = new Pixel(this.renderer, this.scene, this.camera); } catch { /* storage unavailable */ }
     addEventListener('resize', () => this.resize());
+    if (phone) for (const ev of ['pointerdown', 'pointermove'] as const) addEventListener(ev, () => { this.stirred = performance.now(); }, { passive: true });
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!this.cine) this.wheel(e); }, { passive: false });
     // Hold the middle button and drag to slide the charts under the camera.
     canvas.addEventListener('pointerdown', (e) => {
@@ -451,7 +535,7 @@ export class SeaScene {
       if (fingers.size !== 2 || !grip || this.cine) return;
       const b = between();
       this.zoom = Math.min(1, Math.max(0.25, this.zoom * spread / Math.max(20, b.d))); spread = b.d;
-      if (this.zoom >= 1) this.target.set(0, 0, 0);
+      if (this.zoom >= 1) this.target.copy(this.home());
       this.place();
       const g = this.zoom < 1 ? this.ground(b.mid) : null;
       if (g) this.slide(grip.clone().sub(g));
@@ -466,7 +550,12 @@ export class SeaScene {
     void Promise.allSettled([props, hulls]).then(() => { this.toWarm = true; });
     let prev = performance.now();
     const loop = () => {
-      const now = performance.now(), real = Math.min(0.05, (now - prev) / 1000);
+      const now = performance.now();
+      if (phone) {
+        if (!this.due(now)) { if (this.covered()) prev = now; requestAnimationFrame(loop); return; }
+        this.pace(now);
+      }
+      const real = Math.min(0.05, (now - prev) / 1000);
       // The hit-stop: for a moment after a great blast the world almost holds its breath.
       const dt = this.hitStop > 0 ? real * 0.06 : real * this.tempo;
       this.hitStop = Math.max(0, this.hitStop - real);
@@ -478,7 +567,7 @@ export class SeaScene {
       this.fx.over(this.finale.active);
       this.frame(dt, this.time);
       // Drop the expensive passes on machines that cannot keep up (unless a quality was forced).
-      if (this.qualityPref === 'auto' && this.quality === 'high' && this.frames++ > 20 && this.frames < 140) {
+      if (!phone && this.qualityPref === 'auto' && this.quality === 'high' && this.frames++ > 20 && this.frames < 140) {
         if (dt > 0.036) this.slow++;
         if (this.frames === 139 && this.slow > 70) this.lower();
       }
@@ -559,6 +648,7 @@ export class SeaScene {
   setQuality(q: Quality) {
     this.qualityPref = q;
     try { localStorage.setItem('tsc:quality', q); } catch { /* storage unavailable */ }
+    if (this.phone) { const was = this.renderer.shadowMap.enabled; this.stepTo(0); if (was !== this.shadows()) this.toWarm = true; try { localStorage.removeItem('tsc:step'); } catch { /* storage unavailable */ } return; }
     if (q === 'low') this.lower();
     else { this.raise(); this.frames = 0; this.slow = 0; }
   }
@@ -587,7 +677,8 @@ export class SeaScene {
   /** Low quality draws one pixel per point of the screen, a quarter of what a Retina display has; the page's own
    *  costly touches (moving filters and blends over the picture) go too: see `.lowq` in hud.css. */
   private sharpness() {
-    this.renderer.setPixelRatio(this.quality === 'low' ? 1 : Math.min(devicePixelRatio, 2));
+    const most = this.phone && this.qualityPref === 'auto' ? SeaScene.STEPS[this.step][0] : 2;
+    this.renderer.setPixelRatio(this.quality === 'low' ? 1 : Math.min(devicePixelRatio, most));
     document.documentElement.classList.toggle('lowq', this.quality === 'low');
   }
 
@@ -665,9 +756,8 @@ export class SeaScene {
     }
     for (const sh of this.shadowPlanes) { sh.geometry.dispose(); sh.geometry = new THREE.PlaneGeometry(N, N, 32, 32).rotateX(-Math.PI / 2); }
     for (const ps of this.paperShadows) { ps.geometry.dispose(); ps.geometry = new THREE.PlaneGeometry(N + 4, N + 4); }
-    const sc = this.sun.shadow.camera;
-    sc.left = -N - 3; sc.right = N + 3; sc.top = N + 3; sc.bottom = -N - 3; sc.updateProjectionMatrix();
-    origin = STACKED; this.laid = false; this.zoom = 1; this.target.set(0, 0, 0);
+    this.sunReach();
+    origin = this.solo ? APART : STACKED; this.laid = false; this.zoom = 1; this.target.copy(this.home());
     this.resize();
   }
 
@@ -696,11 +786,68 @@ export class SeaScene {
     this.camera.updateMatrixWorld();
   }
 
+  /** Where the camera looks when it is drawn all the way out: between the charts, or at the only one shown. */
+  private home() { return new THREE.Vector3(0, 0, this.solo ? origin[this.solo].z + HALF : 0); }
+  private clampTarget() {
+    const h = this.home();
+    this.target.x = Math.max(h.x - this.extent.x, Math.min(h.x + this.extent.x, this.target.x));
+    this.target.z = Math.max(h.z - this.extent.z, Math.min(h.z + this.extent.z, this.target.z));
+  }
+
+  /* ---------- one chart at a time (the phone's table) ---------- */
+  /** Show one chart at a time from now on, fitted into the page's free part. */
+  oneChart(side: Side, free: () => Insets) { this.free = free; this.solo = side; this.laid = false; this.resize(); }
+  /** Glide to a chart, drawn all the way out; resolves when it is in view. */
+  look(side: Side): Promise<void> {
+    if (!this.free) return Promise.resolve();
+    const moved = this.solo !== side;
+    this.solo = side;
+    // In the middle of a close look, the camera comes back to the chart asked for.
+    if (this.cine) { this.cine.from = this.home(); this.cine.fromZoom = 1; return Promise.resolve(); }
+    return this.glideTo(this.home(), 1, moved ? 420 : 260);
+  }
+  /** Draw near a square so it is at least `px` wide on the page; one already near enough only slides into view. */
+  approach(c: Cell, px: number) {
+    if (this.cine) return;
+    const zoom = Math.min(1, Math.max(0.25, this.cellPx / px)), h = this.home(), at = cellCenter(c);
+    const near = Math.abs((this.glide?.tz ?? this.zoom) - zoom) < 0.02, to = near ? (this.glide?.to ?? this.target).clone() : at.clone();
+    // Keep the square in the middle part of the view, and the view on the chart.
+    const slack = HALF * zoom * 0.62, room = Math.max(0, HALF + 0.7 - HALF * zoom);
+    for (const k of ['x', 'z'] as const) {
+      to[k] = Math.max(at[k] - slack, Math.min(at[k] + slack, to[k]));
+      to[k] = Math.max(h[k] - room, Math.min(h[k] + room, to[k]));
+    }
+    void this.glideTo(to, zoom, near ? 160 : 260);
+  }
+  private glideTo(to: THREE.Vector3, zoom: number, ms: number): Promise<void> {
+    this.glide?.done(); this.glide = null;
+    if (calm || (this.target.distanceTo(to) < 0.01 && Math.abs(this.zoom - zoom) < 0.001)) { this.target.copy(to); this.zoom = zoom; this.place(); return Promise.resolve(); }
+    return new Promise((done) => { this.glide = { from: this.target.clone(), to, fz: this.zoom, tz: zoom, t0: performance.now(), ms, done }; });
+  }
+  private glideFrame() {
+    const g = this.glide;
+    if (!g) return;
+    const u = Math.min(1, (performance.now() - g.t0) / g.ms), e = u * u * (3 - 2 * u);
+    this.target.lerpVectors(g.from, g.to, e); this.zoom = g.fz + (g.tz - g.fz) * e;
+    this.place();
+    if (u >= 1) { this.glide = null; g.done(); }
+  }
+  /** The free part of the page has changed. */
+  refit() { this.resize(); }
+  /** How wide a square is on the page now, in CSS pixels. */
+  cellWidth() { return this.cellPx / this.zoom; }
+  /** The part of a chart now in view, as fractions of its side. */
+  window(side: Side) {
+    const o = origin[side], s = Math.min(1, this.zoom * 1.06), clamp = (v: number) => Math.max(0, Math.min(1 - s, v));
+    return { x: clamp((this.target.x - o.x) / N - s / 2), y: clamp((this.target.z - o.z) / N - s / 2), w: s, h: s };
+  }
+  /** Two fingers have been on the glass: the lift that follows is not a tap. */
+  get pinching() { return this.pinched; }
+
   /** Slide the view over the charts, no further than their edges. */
   private slide(by: THREE.Vector3) {
     this.target.add(by);
-    this.target.x = Math.max(-this.extent.x, Math.min(this.extent.x, this.target.x));
-    this.target.z = Math.max(-this.extent.z, Math.min(this.extent.z, this.target.z));
+    this.clampTarget();
     this.place();
   }
   private pinched = false;
@@ -722,11 +869,13 @@ export class SeaScene {
     this.camera.aspect = w / h;
     // Three tables: the full desk, a phone lying down, and anything narrow (see "small screens" in hud.css).
     const low = h <= 480, wide = w > 1000 && !low;
-    const safe = wide ? { left: 268, right: 232, top: w < 1400 ? 112 : 74, bottom: 196 }
+    const safe = this.free ? this.free() : wide ? { left: 268, right: 232, top: w < 1400 ? 112 : 74, bottom: 196 }
       : low ? { left: 60, right: 60, top: 50, bottom: 84 } : { left: 6, right: 6, top: 116, bottom: 112 };
+    // A few points more than the stage, so no edge shows as the bars fold.
+    if (this.free) this.window0 = { left: Math.max(0, safe.left - 8), bottom: Math.max(0, safe.bottom - 8), width: w - Math.max(0, safe.left - 8) - Math.max(0, safe.right - 8), height: h - Math.max(0, safe.top - 8) - Math.max(0, safe.bottom - 8) };
     // Keep the charts' band in focus: the free space between the top bar and the helm.
     this.post?.setFocus(1 - (safe.top + (h - safe.bottom)) / 2 / h, (h - safe.top - safe.bottom) / h * 0.42);
-    const layout = (wide || low) && w / h > 1.25 ? ABREAST : STACKED;
+    const layout = this.solo ? APART : (wide || low) && w / h > 1.25 ? ABREAST : STACKED;
     const changed = layout !== origin || !this.laid;
     this.laid = true;
     origin = layout;
@@ -735,22 +884,24 @@ export class SeaScene {
       this.shadowPlanes[i].position.set(origin[side].x + HALF, 0, origin[side].z + HALF);
       this.paperShadows[i].position.set(origin[side].x + HALF + 0.5, -1.185, origin[side].z + HALF + 0.7);
     });
-    this.dir.set(0, 1, layout === ABREAST ? 0.7 : 0.95).normalize();
-    this.extent = layout === ABREAST ? { x: N + 0.75, z: HALF } : { x: HALF, z: N + 0.5 };
+    this.dir.set(0, 1, this.solo ? 0.16 : layout === ABREAST ? 0.7 : 0.95).normalize();
+    this.extent = this.solo ? { x: HALF, z: HALF } : layout === ABREAST ? { x: N + 0.75, z: HALF } : { x: HALF, z: N + 0.5 };
     this.camera.setViewOffset(w, h, (safe.right - safe.left) / 2, (safe.bottom - safe.top) / 2, w, h);
     this.camera.updateProjectionMatrix();
     const zoom = this.zoom, target = this.target.clone();
-    this.zoom = 1; this.target.set(0, 0, 0);
+    const home = this.home();
+    this.zoom = 1; this.target.copy(home);
     const ex = this.extent.x + 0.6, ez = this.extent.z + 0.6;
     for (this.baseDist = 14; this.baseDist < 260; this.baseDist += 0.5) {
       this.place();
       const ok = [[-ex, -ez], [ex, -ez], [-ex, ez], [ex, ez]].every(([x, z]) => {
-        const v = new THREE.Vector3(x, 0, z).project(this.camera);
+        const v = new THREE.Vector3(home.x + x, 0, home.z + z).project(this.camera);
         const px = ((v.x + 1) / 2) * w, py = ((1 - v.y) / 2) * h;
         return px >= safe.left && px <= w - safe.right && py >= safe.top && py <= h - safe.bottom;
       });
       if (ok) break;
     }
+    this.cellPx = ((new THREE.Vector3(home.x + 0.5, 0, home.z).project(this.camera).x - new THREE.Vector3(home.x - 0.5, 0, home.z).project(this.camera).x) / 2) * w;
     if (!changed) { this.zoom = zoom; this.target.copy(target); }
     this.place();
     if (changed && this.last) { for (const o of this.ships.values()) o.fresh = true; this.sync(this.last); }
@@ -772,11 +923,10 @@ export class SeaScene {
     this.zoom = Math.min(1, Math.max(0.35, this.zoom * Math.exp(e.deltaY * 0.0012)));
     this.place();
     const after = this.ground(e);
-    if (this.zoom >= 1 && e.deltaY > 0) this.target.set(0, 0, 0); // zooming all the way out re-centres
+    if (this.zoom >= 1 && e.deltaY > 0) this.target.copy(this.home()); // zooming all the way out re-centres
     else if (before && after) {
       this.target.add(before.sub(after));
-      this.target.x = Math.max(-this.extent.x, Math.min(this.extent.x, this.target.x));
-      this.target.z = Math.max(-this.extent.z, Math.min(this.extent.z, this.target.z));
+      this.clampTarget();
     }
     this.place();
   }
@@ -805,7 +955,9 @@ export class SeaScene {
   private closeUp(at: THREE.Vector3, inDur: number, hold: number): Promise<void> {
     if (calm || this.cine) return Promise.resolve();
     this.pan = null; this.canvas.style.cursor = '';
-    const zoom = Math.max(0.35, Math.min(this.zoom, 0.42));
+    this.glide?.done(); this.glide = null;
+    // One chart alone is already close: a shorter step in is enough.
+    const zoom = this.solo ? 0.6 : Math.max(0.35, Math.min(this.zoom, 0.42));
     return new Promise((done) => {
       this.cine = { from: this.target.clone(), fromZoom: this.zoom, at: at.clone().setY(0), zoom, t0: this.time, inDur, hold, outDur: 1.1, done };
     });
@@ -1000,6 +1152,7 @@ export class SeaScene {
     this.seas.own.setGust(this.weather.gust); this.seas.enemy.setGust(this.weather.gust);
     this.seas.own.update(dt, t); this.seas.enemy.update(dt, t);
     this.weather.update(dt, t, this.camera);
+    this.onlySeen();
     // Under the northern lights the whole table goes dim and a little blue.
     const night = this.weather.night;
     this.hemi.intensity = 2.0 * (1 - 0.5 * night); this.sun.intensity = 1.7 * (1 - 0.65 * night);
@@ -1035,13 +1188,23 @@ export class SeaScene {
     this.blastFrame(dt, t);
     this.fx.update(dt);
     this.shakeAmt *= Math.exp(-dt * 7);
-    this.cineFrame(t);
+    this.glideFrame(); this.cineFrame(t);
     this.camera.position.copy(this.camPos);
     if (this.shakeAmt > 0.002) this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * this.shakeAmt, (Math.random() - 0.5) * this.shakeAmt, 0));
-    if (this.toWarm) { this.toWarm = false; this.warm(t); }
+    if (this.toWarm) { this.toWarm = false; this.warm(t); this.drawn = 0; }
     this.picture(t);
   }
-  private picture(t: number) { if (this.pixel) this.pixel.render(); else if (this.post) this.post.render(t); else this.renderer.render(this.scene, this.camera); }
+  private picture(t: number) {
+    if (this.pixel) this.pixel.render(); else if (this.post) this.post.render(t);
+    else if (this.window0) {
+      // The phone's bars hide the rest of the page for good: nothing is painted under them.
+      const { left, bottom, width, height } = this.window0;
+      this.renderer.setScissorTest(true); this.renderer.setScissor(left, bottom, width, height);
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setScissorTest(false);
+    } else this.renderer.render(this.scene, this.camera);
+  }
+  private window0: { left: number; bottom: number; width: number; height: number } | null = null;
 
   private toWarm = false;
   /**

@@ -15,7 +15,7 @@ import { FLEETS, N, Role, shipCells } from '../game/rules';
 export type Tool = 'broadside' | 'chain' | 'spy' | Item | 'bindLater' | 'bindSooner' | 'squall' | 'gale' | 'sound' | 'double';
 /** One manoeuvre on the helm bar: `why` says why it cannot be made now. */
 export interface HelmOpt { id: string; icon: string; label: string; key: string; ap: number; ok: boolean; why: string; tip: string }
-export interface HelmState { x: number; y: number; opts: HelmOpt[] }
+export interface HelmState { x: number; y: number; name: string; opts: HelmOpt[] }
 export type Mode = 'fire' | 'sail' | 'turn' | 'power' | 'kraken' | 'pact' | Tool;
 
 /** The two invented captains of the Convoy mode. */
@@ -142,8 +142,56 @@ export interface HudHandlers {
 /** Phones and narrow windows: the same test as "small screens" in hud.css. */
 const small = matchMedia('(max-width: 1000px), (max-height: 480px)');
 
+/** A card a commander brings or gives up, small. */
+const miniCard = (id: string, lost: boolean, note?: string) => {
+  const c = CMD_CARDS[id], dearer = !!note;
+  return `<span class="mcard${lost && !dearer ? ' lost' : ''}${dearer ? ' dearer' : ''}" data-card="${id}" tabindex="0"><span class="art" style="background-image:url(/ui/cards/${id}.webp)"></span><span class="nm">${esc(c.name)}</span>${note ? `<i class="note">${note}</i>` : ''}<i class="ap">${c.ap}</i></span>`;
+};
+/** What such a card does, in words ('' for one with nothing to tell). */
+export const cardWords = (id: string) => { const c = CMD_CARDS[id]; return c ? `<b>${esc(c.name)}</b><span class="cost">${c.ap} AP</span><p>${esc(c.text)}</p>` : ''; };
+/** The commander's sheet: the portrait, the name and motto, then what they bring and what they cost. */
+export const dossier = (k: Cmd | null) => {
+  const i = k ? CMD_INFO[k] : null;
+  return `
+        <div class="cmdPic${i ? '' : ' none'}">${i ? `<img src="/ui/cmd/${k}.webp" alt="">` : '<i>—</i>'}</div>
+        <div class="sheet">
+          <h3>${i ? i.name : 'No commander'}</h3>
+          <p class="motto${i ? ' quoted' : ''}">${i ? esc(i.motto) : 'Plain Classic, as it has always been played.'}</p>
+          <p class="head plus">Strengths</p>
+          <ul class="plus">${i ? `<li>${esc(i.power)}</li>${i.passive ? `<li>${esc(i.passive)}</li>` : ''}` : '<li>Nothing to learn: every card and item is open to you.</li>'}</ul>
+          <p class="head minus">Weaknesses</p>
+          <ul class="minus">${i ? `<li>${esc(i.drawback)}</li>` : '<li>No power of your own to turn the battle.</li>'}</ul>
+          ${k && (CMD_DECK[k].gain.length || CMD_DECK[k].lose.length) ? `<div class="deck">
+            <div class="gain"><p class="head plus">Cards gained</p><div>${CMD_DECK[k].gain.map((id) => miniCard(id, false)).join('')}</div></div>
+            <div class="lose"><p class="head minus">${CMD_DECK[k].lose.some((l) => l.note) ? 'Dearer cards' : 'Cards lost'}</p><div>${CMD_DECK[k].lose.map((l) => miniCard(l.id, true, l.note)).join('')}</div></div>
+          </div>` : ''}
+        </div>`;
+};
+/** Mark the cards named in a commander's sheet, so that they can be asked about. */
+export const markMentions = (root: Element | null) => {
+  if (!root) return;
+  const es = getLang() === 'es';
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.parentElement?.closest('li')) nodes.push(n as Text);
+  for (const node of nodes) {
+    const text = node.nodeValue ?? '';
+    let best: { at: number; len: number; id: string } | null = null;
+    for (const [en, sp, id] of CARD_MENTIONS) {
+      const word = es ? sp : en, at = text.toLowerCase().indexOf(word.toLowerCase());
+      if (at >= 0 && (!best || at < best.at)) best = { at, len: word.length, id };
+    }
+    if (!best) continue;
+    // Split the text around the first mention (and look again in what follows).
+    const after = node.splitText(best.at), rest = after.splitText(best.len);
+    const span = document.createElement('span');
+    span.className = 'cardRef'; span.dataset.card = best.id; span.tabIndex = 0; span.setAttribute('translate', 'no');
+    after.replaceWith(span); span.append(after);
+    nodes.push(rest);
+  }
+};
+
 export class Hud {
-  private root: HTMLElement;
+  protected root: HTMLElement;
   private lever!: SVGGElement;
   private sectors: [SVGPathElement, SVGTextElement][] = [];
   private balls: SVGGElement[] = [];
@@ -159,13 +207,13 @@ export class Hud {
   private round = 0;
   /** Open or close the battle's log (set up in the constructor). */
   toggleLog: (open?: boolean) => void = () => {};
-  private sealHelp = '';
-  private maelHelp = '';
+  protected sealHelp = '';
+  protected maelHelp = '';
   private muted = false;
   private qualityPref = 'auto';
-  private q = <T extends Element>(s: string) => this.root.querySelector(s) as T;
+  protected q = <T extends Element>(s: string) => this.root.querySelector(s) as T;
 
-  constructor(private on: HudHandlers) {
+  constructor(protected on: HudHandlers) {
     this.root = document.getElementById('hud')!;
     this.root.innerHTML = `
       <header class="rail top">
@@ -584,8 +632,8 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     tip.style.top = Math.min(innerHeight - tip.offsetHeight - 8, y + 18) + 'px';
   }
 
-  private windTo: number | null = 0;
-  private windHelp = '';
+  protected windTo: number | null = 0;
+  protected windHelp = '';
   /**
    * The needle swings to the wind with a little overshoot, then trembles: small quick shivers and, now and then, a
    * gust that pushes it wider. In a calm it wanders slowly with no heading.
@@ -629,50 +677,11 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
       <div class="dossier cmdHelp"></div>
       <button class="plaque" type="button" data-act="ok">Take command</button>
     </div>`;
-    // The commander's sheet: the portrait, the name and motto, then what they bring and what they cost.
     const help = (k: Cmd | null) => {
-      const i = k ? CMD_INFO[k] : null;
-      box.querySelector('.cmdHelp')!.innerHTML = `
-        <div class="cmdPic${i ? '' : ' none'}">${i ? `<img src="/ui/cmd/${k}.webp" alt="">` : '<i>—</i>'}</div>
-        <div class="sheet">
-          <h3>${i ? i.name : 'No commander'}</h3>
-          <p class="motto${i ? ' quoted' : ''}">${i ? esc(i.motto) : 'Plain Classic, as it has always been played.'}</p>
-          <p class="head plus">Strengths</p>
-          <ul class="plus">${i ? `<li>${esc(i.power)}</li>${i.passive ? `<li>${esc(i.passive)}</li>` : ''}` : '<li>Nothing to learn: every card and item is open to you.</li>'}</ul>
-          <p class="head minus">Weaknesses</p>
-          <ul class="minus">${i ? `<li>${esc(i.drawback)}</li>` : '<li>No power of your own to turn the battle.</li>'}</ul>
-          ${k && (CMD_DECK[k].gain.length || CMD_DECK[k].lose.length) ? `<div class="deck">
-            <div class="gain"><p class="head plus">Cards gained</p><div>${CMD_DECK[k].gain.map((id) => miniCard(id, false)).join('')}</div></div>
-            <div class="lose"><p class="head minus">${CMD_DECK[k].lose.some((l) => l.note) ? 'Dearer cards' : 'Cards lost'}</p><div>${CMD_DECK[k].lose.map((l) => miniCard(l.id, true, l.note)).join('')}</div></div>
-          </div>` : ''}
-        </div>`;
+      const sheet = box.querySelector('.cmdHelp')!;
+      sheet.innerHTML = dossier(k);
       // Once the page has its words in the player's language, the cards they name answer to the pointer too.
-      requestAnimationFrame(() => markMentions(box.querySelector('.cmdHelp .sheet')));
-    };
-    const miniCard = (id: string, lost: boolean, note?: string) => {
-      const c = CMD_CARDS[id], dearer = !!note;
-      return `<span class="mcard${lost && !dearer ? ' lost' : ''}${dearer ? ' dearer' : ''}" data-card="${id}" tabindex="0"><span class="art" style="background-image:url(/ui/cards/${id}.webp)"></span><span class="nm">${esc(c.name)}</span>${note ? `<i class="note">${note}</i>` : ''}<i class="ap">${c.ap}</i></span>`;
-    };
-    const markMentions = (root: Element | null) => {
-      if (!root) return;
-      const es = getLang() === 'es';
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes: Text[] = [];
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.parentElement?.closest('li')) nodes.push(n as Text);
-      for (const node of nodes) {
-        const text = node.nodeValue ?? '';
-        let best: { at: number; len: number; id: string } | null = null;
-        for (const [en, sp, id] of CARD_MENTIONS) {
-          const word = es ? sp : en, at = text.toLowerCase().indexOf(word.toLowerCase());
-          if (at >= 0 && (!best || at < best.at)) best = { at, len: word.length, id };
-        }
-        if (!best) continue;
-        // Split the text around the first mention (and look again in what follows).
-        const after = node.splitText(best.at), rest = after.splitText(best.len);
-        const span = document.createElement('span');
-        span.className = 'cardRef'; span.dataset.card = best.id; span.tabIndex = 0; span.setAttribute('translate', 'no');
-        after.replaceWith(span); span.append(after);
-        nodes.push(rest);
-      }
+      requestAnimationFrame(() => markMentions(sheet.querySelector('.sheet')));
     };
     // A card's tooltip, for the small cards and the names in the text alike.
     const tip = box.appendChild(document.createElement('div'));
@@ -680,7 +689,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     const showTip = (el: HTMLElement) => {
       const c = CMD_CARDS[el.dataset.card!];
       if (!c) return;
-      tip.innerHTML = `<b>${esc(c.name)}</b><span class="cost">${c.ap} AP</span><p>${esc(c.text)}</p>`;
+      tip.innerHTML = cardWords(el.dataset.card!);
       tip.hidden = false;
       const r = el.getBoundingClientRect(), card = box.querySelector('.card')!.getBoundingClientRect();
       tip.style.left = Math.min(card.right - 300, Math.max(card.left + 10, r.left + r.width / 2 - 140)) + 'px';
@@ -801,7 +810,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
     if (l.hidden) return;
     l.hidden = true; this.onLetterRead();
   }
-  private placeLetter() {
+  protected placeLetter() {
     const l = this.q<HTMLElement>('#letter');
     if (l.hidden) return;
     const by = this.q<HTMLElement>(small.matches ? '.capMedal.foe' : '.card.right').getBoundingClientRect();
@@ -1175,7 +1184,7 @@ ${CVD_OFFERED ? `<p class="opt">Colour-blind colours</p>
   aim(arrow: string) { const b = this.q<HTMLElement>('#aimBtn'); b.hidden = !arrow; b.querySelector('b')!.textContent = arrow; }
 
   /** On small screens the hand shrinks until it fits beside the hourglass. */
-  private fitHand() {
+  protected fitHand() {
     const belt = this.q<HTMLElement>('#belt'), cards = belt.querySelectorAll<HTMLElement>('.ocard'), n = cards.length;
     if (!small.matches || !n) { belt.style.removeProperty('--belt-s'); return; }
     const w = cards[0].offsetWidth || 101, full = w + (n - 1) * (w - 16 - Math.max(0, n - 6) * 8) + 24, low = innerHeight <= 480;

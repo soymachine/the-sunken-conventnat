@@ -147,7 +147,7 @@ function history(rows: MatchRecord[]) {
       <td>${r.vs === 'machine' ? L({ en: 'The machine', es: 'La máquina' }) : esc(r.opponent || '?')}${r.mode === 'convoy' ? ` <em>${L({ en: 'Convoy', es: 'Convoy' })}</em>` : ''}${r.mode === 'blitz' ? ` <em>${L({ en: 'Blitz', es: 'Rápida' })}</em>` : ''}${r.vs === 'online' && r.fair === false ? ` <em class="bad" title="${L({ en: 'Their log did not add up', es: 'Su cuaderno no cuadraba' })}">⚠</em>` : ''}</td>
       <td class="faces">${face(r.cmd)}<span>v</span>${face(r.foeCmd, true)}</td>
       <td><b>${r.result === 'win' ? L({ en: 'Victory', es: 'Victoria' }) : L({ en: 'Defeat', es: 'Derrota' })}</b><small>${L(REASON[r.reason] ?? { en: r.reason, es: r.reason })}</small></td>
-      <td>${r.rounds}</td><td>${r.shots ? pct(r.hits, r.shots) + ' %' : '—'}</td><td>${r.sank} / ${r.lost}</td></tr>`).join('')}
+      <td data-l="${L({ en: 'Rounds', es: 'Rondas' })}">${r.rounds}</td><td data-l="${L({ en: 'Accuracy', es: 'Puntería' })}">${r.shots ? pct(r.hits, r.shots) + ' %' : '—'}</td><td data-l="${L({ en: 'Ships', es: 'Barcos' })}">${r.sank} / ${r.lost}</td></tr>`).join('')}
   </tbody></table><p class="foot">${L({ en: 'Ships: enemy ships sunk / your ships lost.', es: 'Barcos: barcos enemigos hundidos / barcos tuyos perdidos.' })}</p>`;
 }
 

@@ -7,6 +7,32 @@ export type Lang = 'en' | 'es';
 /** The texts speak of 5×5 glasses and fog banks; Blitz's are 3×3. */
 const sized = (s: string) => (ZONE === 2 || !s.includes('5×5') ? s : s.split('5×5').join(`${2 * ZONE + 1}×${2 * ZONE + 1}`));
 
+/**
+ * On the phone's table there is no mouse and no keyboard: the texts that speak of them are reworded, after they are
+ * translated, wherever they appear (cards, hints, the tutorial, the log).
+ */
+const TOUCH: [RegExp, string][] = [
+  [/ ?\((or )?press Q for port, E for starboard\)/g, ''], [/ ?\(Q port, E starboard\), or C to bring her about/g, ', or bring her about'],
+  [/press R for its column/g, 'the turn button takes its column'], [/Press R to sound its column instead/g, 'The turn button takes its column instead'],
+  [/press R to turn which way/g, 'the turn button changes the way'], [/Press R to turn which way/g, 'The turn button changes the way'],
+  [/Press R to swing the line/g, 'The turn button swings the line'], [/press R to turn it/g, 'turn it with the button'],
+  [/ ?\((or )?press (\w|Space)\)/g, ''], [/ ?Press L to open or close\./g, ''], [/Hover over one/g, 'Touch one'],
+  [/turn the capstan/g, 'touch the wheel'], [/gira el cabrestante/g, 'toca el timón'],
+  [/\bClick\b/g, 'Touch'], [/\bclick\b/g, 'touch'],
+  [/ ?\(o pulsa Q para babor, E para estribor\)/g, ''], [/ ?\(Q babor, E estribor\), o C para virar en redondo/g, ', o vira en redondo'],
+  [/pulsa R para su columna/g, 'el botón de girar pasa a su columna'], [/Pulsa R para sondear su columna/g, 'El botón de girar pasa a su columna'],
+  [/pulsa R para cambiar la dirección/g, 'el botón de girar cambia la dirección'], [/Pulsa R para cambiar la dirección/g, 'El botón de girar cambia la dirección'],
+  [/Pulsa R para girar la línea/g, 'El botón de girar cambia la línea'], [/pulsa R para girarlo/g, 'gíralo con el botón'],
+  [/ ?\((o )?pulsa (\w|Espacio)\)/g, ''], [/ ?Pulsa L para abrir o cerrar\./g, ''], [/Pasa el ratón por encima para leerla/g, 'Toca una para leerla'],
+  [/vuelve a hacer clic/g, 'vuelve a tocarlo'], [/ y luego en una casilla/g, ' y luego una casilla'], [/Haz clic en/g, 'Toca'], [/haz clic en/g, 'toca'], [/Haz clic/g, 'Toca'], [/haz clic/g, 'toca'],
+];
+let touch = false;
+/** Reword the texts for a table without mouse or keyboard (call it before startI18n). */
+export function touchWords() { touch = true; }
+export const forTouch = (s: string) => (/click|clic|capstan|cabrestante|[Pp]ress|[Pp]ulsa|Hover|ratón/i.test(s) ? TOUCH.reduce((t, [re, to]) => t.replace(re, to), s) : s);
+/** A text as it is shown: with the sizes of the battle under way, and in the words of the table. */
+const shown = (s: string) => (touch ? forTouch(sized(s)) : sized(s));
+
 const DIR: Record<string, string> = { east: 'este', south: 'sur', west: 'oeste', north: 'norte' };
 const SHIPS: Record<string, string> = {
   'Ship of the Line': 'Navío de línea', Frigate: 'Fragata', Ironclad: 'Acorazado', Schooner: 'Goleta', Cutter: 'Cúter', Merchantman: 'Mercante',
@@ -16,6 +42,9 @@ const ship = (s: string) => SHIPS[s] ?? s;
 const the = (s: string) => (/^(Fragata|Goleta)/.test(ship(s)) ? 'la ' : 'el ') + ship(s);
 
 const EXACT: Record<string, string> = {
+  // The phone's table
+  'Enemy waters': 'Aguas enemigas', 'My fleet': 'Mi flota', Menu: 'Menú', Close: 'Cerrar',
+  'Drag a ship to where you want her, or touch her and then a square.': 'Arrastra un barco a donde lo quieras, o tócalo y después toca una casilla.',
   // Choosing a commander
   Strengths: 'Puntos fuertes', Weaknesses: 'Debilidades', 'No commander': 'Sin comandante', 'Plain Classic, as it has always been played.': 'La partida de siempre, sin poderes.',
   'Nothing to learn: every card and item is open to you.': 'Nada que aprender: todas las cartas y objetos están a tu alcance.', 'No power of your own to turn the battle.': 'Ningún poder propio para darle la vuelta a la batalla.',
@@ -40,6 +69,11 @@ const EXACT: Record<string, string> = {
   'One escorts the cargo home, the other plunders it. Roles are drawn by lot.': 'Uno escolta la carga hasta puerto, el otro la saquea. Los papeles se sortean.',
   'Play the machine': 'Jugar contra la máquina', 'or sail against a friend': 'o navega contra un amigo', 'Create a room': 'Crear una sala',
   Join: 'Unirse', 'Your room': 'Tu sala', 'Copy code': 'Copiar código', 'Copy invite link': 'Copiar enlace', CODE: 'CÓDIGO', 'Room code': 'Código de sala',
+  'Send the invitation': 'Enviar la invitación', 'Close the room': 'Cerrar la sala', 'Join me in a naval battle!': '¡Te reto a una batalla naval!', 'Resume the battle': 'Seguir la batalla', 'Leave that battle': 'Dejar esa batalla',
+  'Install on this phone': 'Instalar en este móvil',
+  'To install it: Share, then “Add to Home Screen”. If you have an account, sign in again there.': 'Para instalarlo: Compartir y luego «Añadir a pantalla de inicio». Si tienes cuenta, vuelve a entrar allí.',
+  Table: 'Mesa', Phone: 'Móvil', Computer: 'Ordenador', 'This battle goes on in another tab.': 'Esta batalla sigue en otra pestaña.',
+  'Your glass ran out while you were away: your turn is over.': 'Se te acabó el tiempo mientras no estabas: tu turno ha terminado.',
   Copied: 'Copiado', 'Link copied': 'Enlace copiado', 'A room code has four characters.': 'El código de sala tiene cuatro caracteres.',
   'Send the code or the link to your rival. The battle begins as soon as they join…': 'Envía el código o el enlace a tu rival. La batalla empieza en cuanto se una…',
   // The quick match
@@ -305,6 +339,7 @@ const PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^(.+) has lost contact\. Waiting for them to return… (\d+:\d\d)$/, (m) => `${tr(m[1])} ha perdido el contacto. Esperando a que vuelva… ${m[2]}`],
   [/^(.+) has been gone for (\d+:\d\d)\. They may not come back: wait, or go back to port\.$/, (m) => `${tr(m[1])} lleva ${m[2]} desaparecido. Puede que no vuelva: espera o vuelve a puerto.`],
   [/^(.+) has been gone for (\d+:\d\d)\. Claim the victory, or keep waiting\.$/, (m) => `${tr(m[1])} lleva ${m[2]} desaparecido. Reclama la victoria o sigue esperando.`],
+  [/^(.+) let the glass run out: their turn is over\.$/, (m) => `A ${tr(m[1])} se le acabó el tiempo: su turno ha terminado.`],
   [/^(\d+) other captains are waiting$/, (m) => `${m[1]} capitanes más esperan`],
   [/^Waiting for (.+)…$/, (m) => `Esperando a ${tr(m[1])}…`],
   [/^(.+) wants a rematch!$/, (m) => `¡${tr(m[1])} quiere la revancha!`],
@@ -366,7 +401,7 @@ function doText(n: Text) {
   const v = n.nodeValue ?? '';
   if (written.get(n) !== v) original.set(n, v); // the game wrote something new
   const src = original.get(n) ?? v, lead = src.match(/^\s*/)![0], tail = src.match(/\s*$/)![0], core = src.trim();
-  const want = sized(lang === 'es' && core ? lead + tr(core) + tail : src);
+  const want = shown(lang === 'es' && core ? lead + tr(core) + tail : src);
   if (want !== v) n.nodeValue = want;
   written.set(n, want);
 }
@@ -377,8 +412,8 @@ function doAttrs(el: Element) {
   for (const a of ATTRS) {
     const v = el.getAttribute(a);
     if (v === null) continue;
-    if (o[a] === undefined || (v !== o[a] && v !== tr(o[a]) && v !== sized(o[a]) && v !== sized(tr(o[a])))) o[a] = v;
-    const want = sized(lang === 'es' ? tr(o[a]) : o[a]);
+    if (o[a] === undefined || (v !== o[a] && v !== tr(o[a]) && v !== shown(o[a]) && v !== shown(tr(o[a])))) o[a] = v;
+    const want = shown(lang === 'es' ? tr(o[a]) : o[a]);
     if (want !== v) el.setAttribute(a, want);
   }
   attrOriginal.set(el, o);

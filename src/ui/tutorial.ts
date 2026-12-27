@@ -3,8 +3,8 @@
 // any step; shown once (Settings can bring it back).
 import type { Client, Msg } from '../game/engine';
 
-type Rect = { x: number; y: number; w: number; h: number };
-interface Step {
+export type Rect = { x: number; y: number; w: number; h: number };
+export interface Step {
   title: string;
   text: string;
   /** What the note points at, or null for a note in the middle of the table. */
@@ -16,7 +16,7 @@ interface Step {
 }
 
 const KEY = 'tsc:tutorial';
-const el = (sel: string): Rect | null => {
+export const el = (sel: string): Rect | null => {
   const e = document.querySelector<HTMLElement>(sel);
   if (!e || !e.offsetParent) return null;
   const r = e.getBoundingClientRect();
@@ -31,7 +31,7 @@ export class Tutorial {
   private mark = 0;
   private c: Client | null = null;
 
-  constructor(private chart: (side: 'own' | 'enemy') => Rect | null, private quiet: () => boolean) {
+  constructor(private chart: (side: 'own' | 'enemy') => Rect | null, private quiet: () => boolean, own?: (chart: (side: 'own' | 'enemy') => Rect | null) => Step[]) {
     this.ring = document.body.appendChild(document.createElement('div'));
     this.ring.className = 'tutRing'; this.ring.hidden = true;
     this.box = document.body.appendChild(document.createElement('div'));
@@ -39,7 +39,7 @@ export class Tutorial {
     this.box.setAttribute('role', 'dialog');
     const mine = (c: Client, since: Msg[], t: Msg['t']) => since.some((m) => m.by === c.me && m.t === t);
     const battle = (c: Client) => c.pub.phase === 'battle' && c.myTurn;
-    this.steps = [
+    this.steps = own?.(chart) ?? [
       { title: 'Your fleet', text: 'These are your ships, hidden from the enemy. Click a ship to lift it, move it, press R to turn it, and click again to set it down. They start in a random formation: change it as you like.', at: () => this.chart('own'), when: (c) => c.pub.phase === 'placement' },
       { title: 'Ready to sail', text: 'When your fleet is placed, turn the capstan: the battle begins once both captains are ready.', at: () => el('#ready'), when: (c) => c.pub.phase === 'placement', done: (c) => c.side.ready },
       { title: 'Action points', text: 'Each turn you have three action points, the wax seals here. Every order costs some: its cost is on the seal of its card.', at: () => el('#apSeals'), when: battle },
@@ -100,6 +100,8 @@ export class Tutorial {
     let top = r.y + r.h / 2 > innerHeight / 2 ? above : below, left = cx - bw / 2;
     // A big target (a chart): the note goes beside it instead, over the middle.
     if (r.h > innerHeight * 0.4) { top = r.y + r.h / 2 - bh / 2; left = r.x + r.w / 2 > innerWidth / 2 ? r.x - bw - 24 : r.x + r.w + 24; }
+    // The phone shows one chart from side to side: the note lies over the hand, below it.
+    if (r.h > innerHeight * 0.4 && document.documentElement.classList.contains('mob')) top = innerHeight - bh - 6;
     left = Math.max(12, Math.min(innerWidth - bw - 12, left)); top = Math.max(12, Math.min(innerHeight - bh - 12, top));
     Object.assign(this.box.style, { left: `${left}px`, top: `${top}px` });
   }

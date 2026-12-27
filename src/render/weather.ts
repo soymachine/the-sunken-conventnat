@@ -591,6 +591,8 @@ export class Weather {
     this.charts.forEach((c, i) => this.rain[i].set(row === null ? null : [c.x - 0.6, c.z + row - 0.4, N + 1.2, rows + 0.8]));
   }
   strike(at: THREE.Vector3) { this.bolt.strike(at); }
+  /** Leave the rain over one chart out of the picture (it falls on, unseen). */
+  show(side: 'own' | 'enemy', on: boolean) { if (!on) this.rain[side === 'own' ? 0 : 1].mesh.visible = false; }
   setWind(h: number) { this.wind.setWind(h); }
   /** A new game begins: the first wind is set at once. */
   freshWind() { this.wind.fresh = true; }

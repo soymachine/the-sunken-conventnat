@@ -1,6 +1,6 @@
 // After the battle each captain reveals their placement and hidden moves.
 // Replaying them against the public log shows whether every answer was honest.
-import { Act, Mode, Msg, Placement, commitHash, dropSquare, newPub, reduce } from './engine';
+import { Act, Mode, Msg, Placement, commitHash, dropSquare, late, newPub, reduce, turnEnder } from './engine';
 import { CellResult, FLEETS, N, Revealed, driftFleet, headingOf, safe, Role, Ship, XY, countScan, soundCount, inZone, peekShips, fits, inKraken, legalPlacement, repairShip, resolveAttack, maelstromPush, shipAt, skipInReach, sailShip, shipCells, turnShip, turnCost } from './rules';
 
 // Compare by value: a database may hand objects back with their keys in another order.
@@ -34,9 +34,16 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
   // This captain's fog banks, from their disclosed acts; and the treasure squares one of their ships has lain on.
   const fogs: { x: number; y: number; until: number }[] = [];
   let claimable = new Set<string>();
+  // Where each treasure owed to them had to be set down, as their waters stood when it fell due (their client answers
+  // there and then, though its word may reach the log later).
+  const drops = new Map<number, XY>();
   // The fleet before the last move, while that move could still be taken back.
   let before: { ships: Ship[]; laden: number } | null = null;
   for (const m of log) {
+    // Too late (its turn had been closed): it never happened, for either captain.
+    if (late(p, m)) continue;
+    const ender = turnEnder(m), theirEnd = ender === 1 - who;
+    if (ender === who) before = null;
     if (m.by === who && m.t === 'undo') {
       const a = acts.shift();
       if (!a || a.k !== 'undo' || !before) return 'a move was taken back that could not be';
@@ -83,8 +90,8 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
         } else if (m.home) return 'a ship that is not the merchantman claimed the cargo';
       }
     }
-    if (m.by === who && m.t === 'drop') {
-      const at = dropSquare(p, who, m.id, reveal.salt, ships);
+    if (m.by === who && m.t === 'drop' && (p.due || []).some((d) => d.id === m.id && d.side === who)) {
+      const at = drops.get(m.id);
       if (!at || at[0] !== m.x || at[1] !== m.y) return 'treasure was set down on a square chosen unfairly';
     }
     if (m.by === who && m.t === 'pact') {
@@ -97,10 +104,10 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
       driftFleet(ships, m.dir, (s) => !!k && k.side === who && shipCells(s).some(([x, y]) => inKraken(k.x, k.y, x, y)));
     }
     if (m.by === who && m.t === 'power' && role === 'admiral') shield = true;
-    if (m.by !== who && m.t === 'endTurn') shield = false;
+    if (theirEnd) shield = false;
     if (m.by !== who && m.t === 'power' && role === 'admiral') { const mer = ships.find((s) => s.kind === 'merchant'); expect = 'col:' + (mer ? shipCells(mer)[1][0] : -1); }
     if (m.by === who && m.t === 'powerResult' && expect !== null) { if ('col:' + m.col !== expect) return 'the merchantman was not where Dead Reckoning was told'; expect = null; }
-    if (m.by === who && m.t === 'endTurn') { for (const s of ships) s.chained = false; laden = 0; }
+    if (ender === who) { for (const s of ships) s.chained = false; laden = 0; }
     if (m.by !== who && m.t === 'attack' && m.src === 'double') {
       const first = resolveAttack(ships, m.cells.slice(0, 1), false);
       const hit = first.results.some((c) => c.r === 'hit' || c.r === 'sunk' || c.r === 'flood');
@@ -134,8 +141,9 @@ export async function verify(log: Msg[], who: 0 | 1, role: Role = 'classic', see
     const ok = reduce(p, m);
     // The maelstrom's current drives ships in from swallowed water, at the same moments as their client did: before
     // anything else that message brings (a Kraken's lash, a squall), and only for a message the game accepted.
-    if (ok && p.phase === 'battle' && (p.ring > ring || (m.t === 'endTurn' && m.by === who && p.ring > 0))) maelstromPush(ships, p.ring, p.treasures.filter((t) => t.side === who).map((t): [number, number] => [t.x, t.y]));
-    if (p.strike && p.kraken?.side === who && ((m.t === 'kraken' && m.by !== who) || (m.t === 'endTurn' && m.by === who))) {
+    if (ok && p.phase === 'battle' && (p.ring > ring || (ender === who && p.ring > 0))) maelstromPush(ships, p.ring, p.treasures.filter((t) => t.side === who).map((t): [number, number] => [t.x, t.y]));
+    if (ok) for (const d of p.due || []) if (d.side === who && !drops.has(d.id)) { const at = dropSquare(p, who, d.id, reveal.salt, ships); if (at) drops.set(d.id, at); }
+    if (p.strike && p.kraken?.side === who && ((m.t === 'kraken' && m.by !== who) || ender === who)) {
       const r = resolveAttack(ships, p.strike, false, shield);
       if (r.shielded) shield = false;
       expect = sig(r.results);
