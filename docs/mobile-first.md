@@ -1,6 +1,6 @@
 # Versión móvil, pensada desde el móvil
 
-**Estado:** propuesta para estudiar. Nada de esto está programado.
+**Estado:** hechas las fases 0 a 4, sin publicar (ver [Estado](#estado)). Queda la 5.
 
 ![Hoy y propuesta](ui/mobile_first.jpg)
 
@@ -67,7 +67,7 @@ La fase 0 es la clave: sin ella habría dos copias de la lógica, y cada carta n
 
 ### Estado
 
-**Hechas las fases 0, 1, 2 y 3 (sin publicar).** Un teléfono recibe ya la mesa móvil: pantalla táctil y lado corto de menos de 540 px. Se cambia en
+**Hechas las fases 0, 1, 2, 3 y 4 (sin publicar).** Un teléfono recibe ya la mesa móvil: pantalla táctil y lado corto de menos de 540 px. Se cambia en
 Ajustes → Mesa, o con `?ui=mobile` y `?ui=desktop` mientras dure la pestaña.
 
 - `src/ui/table.ts`: lo que toda mesa debe ofrecer a `main.ts`, y qué mesa se abre.
@@ -102,6 +102,34 @@ Ajustes → Mesa, o con `?ui=mobile` y `?ui=desktop` mientras dure la pestaña.
 bloqueado, el disparo espera; a los 120 s sin contacto se puede reclamar la victoria, como antes.
 
 **Falta medir:** si 30 s bastan en la Rápida, con personas y móviles de verdad.
+
+#### Fase 4: app y rendimiento
+
+- **Instalable:** `public/manifest.webmanifest` e iconos. En Android sale un botón en Ajustes; en iPhone, la explicación
+  (Compartir → Añadir a pantalla de inicio). En iPhone la app instalada guarda sus datos aparte de Safari, así que hay que volver
+  a entrar con la cuenta. **No hay service worker:** sin conexión no abre, a cambio de no servir nunca una versión vieja.
+- **Muesca** (`--m-in-t/b/l/r` en `mobile.css`): la página llega hasta los bordes (`viewport-fit=cover`, solo en el móvil) y
+  los controles se quedan dentro.
+- **Pantalla encendida** (`keepAwake` en `src/ui/app.ts`): durante toda la batalla, no solo en tu turno, porque al bloquearse el
+  móvil se corta la partida. Se suelta tras 3 min sin tocar.
+- **Carga propia** (`tools/phone-assets.py`): portada, logotipo y madera a su tamaño, y sonidos en un canal. La portada se abre sin
+  esperar a los barcos ni a las cartas. La música se baja cuando toca y solo se guarda una pieza en memoria. Si cambia un sonido
+  original, `phone-assets.test.mjs` avisa de que hay que rehacer las copias.
+- **Dibujo** (`due`, `pace`, `onlySeen` en `src/render/scene.ts`): solo el tablero a la vista y solo lo que las barras no tapan. Sin
+  resplandor, desenfoque ni grabado final. 60 imágenes por segundo con el dedo o la cámara en marcha, 30 en calma, 20 tras 25 s sin
+  tocar y ninguna detrás de la portada o de un libro abierto.
+- **Calidad «Auto»:** si más de la mitad de las imágenes llegan tarde durante 2 s, baja un escalón: nitidez, sombras, nitidez. Lo recuerda.
+- Al guardar el móvil se calla el sonido.
+
+| Medido en el emulador, con la compilación real | Fase 3 | Fase 4 |
+|---|---|---|
+| Descarga hasta ver la portada | 4,3 MB | 1,3 MB |
+| Portada lista con 4G simulado (9 Mb/s) | 4,8 s | 2,2 s |
+| Descarga con sonido, en la portada | 17,1 MB | 5,8 MB |
+| Coste de una imagen a calidad alta (sin tarjeta gráfica) | 585 ms | 224 ms |
+
+**Falta medir en móviles de verdad:** las 30 imágenes por segundo, el calor y la batería. El emulador dibuja sin tarjeta gráfica:
+sirve para comparar antes y después, no para saber cómo irá un teléfono.
 
 ### Qué se comparte
 

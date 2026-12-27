@@ -1,7 +1,7 @@
 // The game's sound. Every sound has a name (src/audio/bank.ts); a recording assigned to that name in
 // public/sfx/bank.json — or, on this browser only, in the admin page — is played with its trim, gain and fades.
 // A few names fall back to a synthesised sound when nothing is assigned; the others, and all music, stay silent.
-import { Bank, Channel, Entry, Local, SOUND, SYNTH, localAll, publishedBank } from '../audio/bank';
+import { Bank, Channel, Entry, Local, SOUND, SYNTH, localAll, phoneCopies, publishedBank } from '../audio/bank';
 
 export type SfxName = 'roar' | 'thunder' | 'cannon' | 'splash' | 'hit' | 'clang' | 'sink' | 'coin' | 'glass' | 'click' | 'bell' | 'creak' | 'gull' | 'treasure' | 'plunge'
   | 'whistle' | 'explosion' | 'mast' | 'steam' | 'tick' | 'bottleThrow' | 'bottleSplash' | 'slam' | 'cardHover' | 'cardPlay' | 'cardDeal' | 'denied' | 'seal' | 'hourglass' | 'paper'
@@ -28,7 +28,8 @@ export class Sfx {
   private music: { id: string; v: Voice } | null = null;
   private musicWanted: string | null = null;
 
-  constructor() {
+  /** On a phone: smaller copies, only the music being played kept in memory, and silence when the game is put away. */
+  constructor(private phone = false) {
     try {
       this.muted = localStorage.getItem('tsc:mute') === '1';
       Object.assign(this.vol, JSON.parse(localStorage.getItem('tsc:vol') || '{}'));
@@ -37,6 +38,12 @@ export class Sfx {
     const wake = () => { this.init(); removeEventListener('pointerdown', wake); removeEventListener('keydown', wake); };
     addEventListener('pointerdown', wake);
     addEventListener('keydown', wake);
+    if (phone) {
+      // Phones only let sound out once the finger lifts, and may take it back (a call, another app).
+      const again = () => { if (this.ctx && this.ctx.state !== 'running' && !document.hidden) void this.ctx.resume().catch(() => {}); };
+      for (const ev of ['pointerup', 'click', 'touchend'] as const) addEventListener(ev, again, { passive: true });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) void this.ctx?.suspend().catch(() => {}); else again(); });
+    }
     // The admin page, open in another tab, says when it changes a sound: take it up at once.
     try { new BroadcastChannel('tsc-sounds').onmessage = () => { if (this.ctx) void this.load(); }; } catch { /* old browser */ }
   }
@@ -60,7 +67,8 @@ export class Sfx {
   /** Read the published bank and this browser's own assignments, and decode every recording. */
   private async load() {
     const c = this.ctx!;
-    const [pub, local] = await Promise.all([publishedBank(), localAll()]);
+    const [pub, local, copies] = await Promise.all([publishedBank(), localAll(), this.phone ? phoneCopies() : {}]);
+    this.copies = copies;
     const bank: Bank = { ...pub }, blobs: Record<string, Local> = {};
     this.silent.clear();
     for (const [id, l] of Object.entries(local)) {
@@ -73,7 +81,9 @@ export class Sfx {
     await Promise.all(Object.entries(bank).map(async ([id, e]) => {
       if (!e.file) return;
       try {
-        const data = blobs[id]?.blob ? await blobs[id].blob!.arrayBuffer() : await (await fetch(`/sfx/${e.file}`)).arrayBuffer();
+        // A long piece of music is large once decoded: on a phone it is fetched as it is called for (setMusic).
+        if (this.phone && id.startsWith('music') && !blobs[id]?.blob) return;
+        const data = blobs[id]?.blob ? await blobs[id].blob!.arrayBuffer() : await this.recording(e.file);
         next[id] = await c.decodeAudioData(data);
       } catch { /* keep the stand-in */ }
     }));
@@ -83,6 +93,23 @@ export class Sfx {
     if (this.music) { this.stopVoice(this.music.v, 0.5); this.music = null; }
     this.setMusic(this.musicWanted as MusicName | null);
   }
+
+  private copies: Record<string, { file: string }> = {};
+  private async recording(file: string) { return (await fetch(`/sfx/${this.copies[file]?.file ?? file}`)).arrayBuffer(); }
+  /** The phone's music, one piece at a time: the last one is let go once it has faded out. */
+  private async fetchMusic(id: string) {
+    const e = this.bank[id];
+    if (!e?.file || this.coming === id || this.muted) return;
+    this.coming = id;
+    try {
+      const b = await this.ctx!.decodeAudioData(await this.recording(e.file));
+      for (const k of Object.keys(this.buf)) if (k.startsWith('music')) delete this.buf[k];
+      this.buf[id] = b;
+    } catch { this.coming = ''; return; } // no music, then: the next change of scene tries again
+    this.coming = '';
+    this.setMusic(this.musicWanted as MusicName | null);
+  }
+  private coming = '';
 
   /* ---------- volumes ---------- */
   setVolume(k: keyof Volumes, v: number) {
@@ -101,6 +128,7 @@ export class Sfx {
     this.muted = !this.muted;
     try { localStorage.setItem('tsc:mute', this.muted ? '1' : '0'); } catch { /* ignore */ }
     this.applyVolumes();
+    if (this.phone && !this.muted && !this.music) this.setMusic(this.musicWanted as MusicName | null);
     return this.muted;
   }
 
@@ -156,9 +184,10 @@ export class Sfx {
     this.musicWanted = id;
     if (!this.ctx) return;
     // No recording for the tense stretch: the battle's own music plays on instead of falling silent.
-    if (id === 'musicTense' && !this.buf[id] && !this.silent.has(id)) id = 'musicBattle';
+    if (id === 'musicTense' && !this.buf[id] && !this.silent.has(id) && !(this.phone && this.bank[id]?.file)) id = 'musicBattle';
     if (this.music?.id === id) return;
     if (this.music) { this.stopVoice(this.music.v, 2.5); this.music = null; }
+    if (id && this.phone && !this.buf[id] && this.bank[id]?.file && !this.silent.has(id)) { void this.fetchMusic(id); return; }
     if (!id || !this.has(id)) return;
     const v = this.voice(id, { loop: true, fadeIn: 2.5 });
     if (v) this.music = { id, v };

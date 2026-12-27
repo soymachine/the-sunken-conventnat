@@ -1,10 +1,11 @@
 /* The phone's table (?ui=mobile). Everything here hangs from html.mob, so the desk never sees it. The pieces are the
    desk's own (see mobile/hud.ts); this undoes their places there and lays them out for a thumb. Controls are at
    least 44 px in both ways and no text is under 12 px. */
-html.mob { --m-top: 52px; --m-strip: 45px; --m-tabs: 46px; --m-hand: 150px; --m-in-t: env(safe-area-inset-top, 0px); --m-in-b: env(safe-area-inset-bottom, 0px);
-  --m-wood: linear-gradient(rgba(255, 214, 150, .08), transparent 35%, rgba(13, 11, 8, .45)), url('/ui/wood.jpg') center / 512px repeat, #3b2a18; }
+html.mob { --m-top: 52px; --m-strip: 45px; --m-tabs: 46px; --m-hand: 150px; --m-in-t: env(safe-area-inset-top, 0px); --m-in-b: env(safe-area-inset-bottom, 0px); --m-in-l: env(safe-area-inset-left, 0px); --m-in-r: env(safe-area-inset-right, 0px);
+  --m-wood: linear-gradient(rgba(255, 214, 150, .08), transparent 35%, rgba(13, 11, 8, .45)), url('/ui/phone/wood.webp') center / 512px repeat, #3b2a18; }
 html.mob, html.mob body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 html.mob #hud { display: flex; flex-direction: column; padding: var(--m-in-t) 0 0; box-sizing: border-box; }
+html.mob #hud::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: var(--m-in-t); background: #1a1208; }
 html.mob #hud > .rail, html.mob #hud .portrait, html.mob #hud .capMedal.foe, html.mob #hud #aimBtn, html.mob #hud .helmBar, html.mob #hud .shipMenu, html.mob #hud .shopTip,
 html.mob #hud .turnRow .rule, html.mob #hud .ocard .key, html.mob #hud .cardTip { display: none !important; }
 html.mob #hud button { touch-action: manipulation; }
@@ -206,6 +207,7 @@ html.mob .guide, html.mob .capSheet { padding: 0; grid-template-rows: minmax(0, 
 html.mob .capSheet.signIn > .card { overflow-y: auto; }
 html.mob .guide .x, html.mob .capSheet .x { top: calc(6px + var(--m-in-t)); right: 6px; width: 48px; height: 48px; padding: 0; }
 html.mob .guide h2, html.mob .capSheet h2 { padding-right: 44px; font-size: 24px; } html.mob .capSheet h2 { font-size: 21px; } html.mob .capSheet .card p.meta.meta { font: italic 15px/1.35 var(--body) !important; margin: 0 0 8px !important; } html.mob .guide .cols { gap: 8px; }
+html.mob .guide .cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } html.mob .guide nav { flex-direction: row; overflow: auto hidden; } html.mob .guide nav button { flex: none; font-size: 0; }
 html.mob .guide nav { gap: 0; margin: 0 -16px; padding: 0 12px; scrollbar-width: none; } html.mob .guide nav::-webkit-scrollbar { display: none; height: 0; }
 html.mob .guide nav button { width: 46px; height: 46px; justify-content: center; padding: 0; background: none; } html.mob .guide nav button i { width: 30px; height: 30px; font-size: 13px; opacity: .55; } html.mob .guide nav button.on i { opacity: 1; box-shadow: 0 0 0 2px var(--parch), 0 0 0 4px var(--wax); }
 html.mob .guide h3 { font-size: 14px; letter-spacing: .08em; } html.mob .guide section p { font-size: 17px; }
@@ -227,10 +229,10 @@ html.mob .shipViewer .side { max-height: 46vh; box-sizing: border-box; padding: 
 
 /* A phone lying down: the chart on the left, everything else in a column on the right. */
 @media (max-height: 480px) and (orientation: landscape) {
-  html.mob #hud { display: grid; grid-template-columns: 1fr min(390px, 48vw); grid-template-rows: var(--m-top) var(--m-strip) 1fr; padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
+  html.mob #hud { display: grid; grid-template-columns: 1fr min(390px, 48vw); grid-template-rows: var(--m-top) var(--m-strip) 1fr; padding: 0 var(--m-in-r) 0 var(--m-in-l); }
   html.mob #hud .mStage { grid-area: 1 / 1 / 4 / 2; } html.mob #hud .mTop { grid-area: 1 / 2; } html.mob #hud .mStrip { grid-area: 2 / 2; }
   html.mob #hud .mBottom { grid-area: 3 / 2; height: auto; } html.mob #hud .mMap { top: 8px; right: calc(min(390px, 48vw) + 8px); }
-  html.mob #hud .mMap.atLeft { right: auto; left: calc(env(safe-area-inset-left, 0px) + 8px); }
+  html.mob #hud .mMap.atLeft { right: auto; left: calc(var(--m-in-l) + 8px); }
   html.mob #hud .letter { left: 50% !important; }
   html.mob #hud .mCmd > .card { max-width: 720px; padding-top: 6px; } html.mob #hud .mCmd h2 { display: none; } html.mob #hud .mCmd .cmds { padding-bottom: 5px; } html.mob #hud .mCmd .mTake { padding: 6px 14px calc(10px + var(--m-in-b)); } html.mob #hud .mCmd .mTake .plaque { min-height: 44px; }
   html.mob #hud .over .stats { grid-template-columns: repeat(4, 1fr); } html.mob .guide .shot { max-height: 70vh; }
@@ -297,14 +299,18 @@ html.mob #lobby.home .homeMenu .opt { font-size: 12px; }
 html.mob #lobby.home .homeMenu .seg button { min-height: 44px; font-size: 13px; letter-spacing: .04em; }
 html.mob #lobby.home .homeMenu .vols label { font-size: 12px; letter-spacing: .04em; min-height: 44px; }
 html.mob #lobby.home .homeMenu .vols input { height: 44px; }
+html.mob #lobby.home .instBox { margin-top: 14px; } html.mob #lobby.home .instBox .ghost { width: 100%; } html.mob #lobby.home .instBox [hidden] { display: none; }
+html.mob #lobby.home .instBox .instHow { font: 400 15px/1.35 var(--body); letter-spacing: 0; text-transform: none; }
 html.mob #lobby.home .hFoot { position: absolute; bottom: calc(6px + var(--m-in-b)); margin: 0; padding: 0 8px; gap: 6px; flex-wrap: nowrap; }
 html.mob #lobby.home .hFoot .ghost { flex: 1; padding: 0 4px; }
 html.mob #lobby.home .version { display: none; }
 html.mob #lobby.home .homeMenu .version { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: center; margin: 8px 0 0; font-size: 12px; letter-spacing: .02em; text-transform: none; color: #c9b48a; }
 html.mob #lobby.home .homeMenu .version a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 0; text-decoration: underline; text-underline-offset: 3px; }
 @media (orientation: landscape) and (max-height: 540px) {
-  html.mob #lobby.home .dock { left: auto; right: 8px; width: min(420px, 54vw); bottom: calc(6px + var(--m-in-b)); }
-  html.mob #lobby.home .m4 .card { max-height: calc(100dvh - 72px); }
+  html.mob #lobby.home .dock { left: auto; right: calc(8px + var(--m-in-r)); width: min(420px, 50vw); bottom: calc(6px + var(--m-in-b)); }
+  html.mob #lobby.home .m4 .card { max-height: calc(100dvh - 72px - var(--m-in-b)); }
+  html.mob #lobby.home .accountBar { left: calc(10px + var(--m-in-l)); } html.mob #lobby.home .accountBar.setBar { left: auto; right: calc(10px + var(--m-in-r)); }
+  html.mob #lobby.home .homeMenu { right: calc(8px + var(--m-in-r)); max-height: calc(100dvh - 78px - var(--m-in-b)); }
   html.mob #lobby.home .m4 .acc .tab, html.mob #lobby.home .m4 .who, html.mob #lobby.home .m4 .codeBox { min-height: 44px; }
   html.mob #lobby.home .m4 .goWave, html.mob #lobby.home.resuming .m4 .goWave { height: 48px; }
   html.mob #lobby.home .m4 .card { padding-bottom: 8px; }
@@ -314,6 +320,6 @@ html.mob #lobby.home .homeMenu .version a { display: inline-flex; align-items: c
   html.mob #lobby.home .m4 .invite { padding: 4px 0 0; } html.mob #lobby.home .m4 .invite .num, html.mob #lobby.home .m4 .invite .link { display: none; }
   html.mob #lobby.home .drums span { height: 42px; font-size: 24px; } html.mob #lobby.home .share { min-height: 46px; margin-bottom: 6px; } html.mob #lobby.home #closeRoom { margin-top: 6px; }
   html.mob #lobby.home .m4 .hStatus:not(:empty) { padding: 4px 0 0; font-size: 13px; line-height: 1.15; }
-  html.mob #lobby.home .logoBox { left: 0; top: 62px; bottom: 62px; height: auto; width: 44vw; transform: none; }
-  html.mob #lobby.home .hFoot { right: auto; width: 44vw; box-sizing: border-box; }
+  html.mob #lobby.home .logoBox { left: var(--m-in-l); top: 62px; bottom: calc(62px + var(--m-in-b)); height: auto; width: calc(46vw - var(--m-in-l) - var(--m-in-r)); transform: none; }
+  html.mob #lobby.home .hFoot { left: var(--m-in-l); right: auto; width: calc(46vw - var(--m-in-l) - var(--m-in-r)); box-sizing: border-box; }
 }

@@ -13,6 +13,7 @@ import { Lang, getLang, setLang, tr } from './i18n';
 import { openHowTo } from './howto';
 import { openShipViewer } from './shipViewer';
 import { mountAccountBar } from './captain';
+import { install, installWay, onInstallChange } from './app';
 import { TableKind, chooseTable, coarse } from './table';
 
 export interface LobbyHandlers {
@@ -152,7 +153,7 @@ export class Lobby {
     this.root.classList.add('home', `v${v}`);
     this.root.innerHTML = `
       <div class="hero" aria-hidden="true"><div class="art"></div></div>
-      <h1 class="logoBox"><img src="/ui/home_logo.webp" alt="The Sunken Covenant — a naval strategy game" draggable="false"></h1>
+      <h1 class="logoBox"><img src="/ui/${phone ? 'phone/' : ''}home_logo.webp" alt="The Sunken Covenant — a naval strategy game" draggable="false"></h1>
       <div class="accountBar setBar"><button type="button" class="plate" id="homeSet" data-keep="1" aria-expanded="false" aria-controls="homeMenu"${phone ? ' aria-label="Settings">⚙\uFE0E' : '>Settings'}</button></div>
       <div class="homeMenu" id="homeMenu" hidden>
         <p class="opt">Language</p>
@@ -162,6 +163,7 @@ export class Lobby {
         <div class="vols">${[['music', 'Music'], ['sfx', 'Effects'], ['ambience', 'Ambience'], ['ui', 'Interface']].map(([k, n]) => `<label><span>${n}</span><input type="range" min="0" max="1" step="0.05" data-vol="${k}" aria-label="${n}"></label>`).join('')}</div>
         ${phone || coarse() ? `<p class="opt">Table</p>
         <div class="seg" role="radiogroup" aria-label="Table"><button type="button" data-keep="1" data-table="mobile"${phone ? ' class="on"' : ''}>Phone</button><button type="button" data-keep="1" data-table="desk"${phone ? '' : ' class="on"'}>Computer</button></div>` : ''}
+        ${phone ? `<div class="instBox" hidden><button type="button" class="ghost" id="installGo" data-keep="1">Install on this phone</button><p class="opt instHow">To install it: Share, then “Add to Home Screen”. If you have an account, sign in again there.</p></div>` : ''}
       </div>
       ${docks[v]}
       <footer class="hFoot">
@@ -188,6 +190,12 @@ export class Lobby {
     this.root.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((i) => (i.oninput = () => on.sound?.setVol(i.dataset.vol as 'music', +i.value)));
     this.root.querySelectorAll<HTMLElement>('[data-table]').forEach((b) => (b.onclick = () => { if (!b.classList.contains('on')) chooseTable(b.dataset.table as TableKind); }));
     paintSet();
+    const inst = this.root.querySelector<HTMLElement>('.instBox');
+    if (inst) {
+      const offer = () => { const way = installWay(); inst.hidden = !way; this.q<HTMLElement>('#installGo').hidden = way !== 'button'; this.q<HTMLElement>('.instHow').hidden = way !== 'share'; };
+      this.q<HTMLElement>('#installGo').onclick = () => void install();
+      onInstallChange(offer); offer();
+    }
     this.q<HTMLElement>('#howLink').onclick = () => openHowTo();
     this.q<HTMLElement>('#ships3d').onclick = () => void openShipViewer();
 

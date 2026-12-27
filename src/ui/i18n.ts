@@ -70,6 +70,8 @@ const EXACT: Record<string, string> = {
   'Play the machine': 'Jugar contra la máquina', 'or sail against a friend': 'o navega contra un amigo', 'Create a room': 'Crear una sala',
   Join: 'Unirse', 'Your room': 'Tu sala', 'Copy code': 'Copiar código', 'Copy invite link': 'Copiar enlace', CODE: 'CÓDIGO', 'Room code': 'Código de sala',
   'Send the invitation': 'Enviar la invitación', 'Close the room': 'Cerrar la sala', 'Join me in a naval battle!': '¡Te reto a una batalla naval!', 'Resume the battle': 'Seguir la batalla', 'Leave that battle': 'Dejar esa batalla',
+  'Install on this phone': 'Instalar en este móvil',
+  'To install it: Share, then “Add to Home Screen”. If you have an account, sign in again there.': 'Para instalarlo: Compartir y luego «Añadir a pantalla de inicio». Si tienes cuenta, vuelve a entrar allí.',
   Table: 'Mesa', Phone: 'Móvil', Computer: 'Ordenador', 'This battle goes on in another tab.': 'Esta batalla sigue en otra pestaña.',
   'Your glass ran out while you were away: your turn is over.': 'Se te acabó el tiempo mientras no estabas: tu turno ha terminado.',
   Copied: 'Copiado', 'Link copied': 'Enlace copiado', 'A room code has four characters.': 'El código de sala tiene cuatro caracteres.',

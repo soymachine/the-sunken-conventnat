@@ -1,0 +1,94 @@
+{
+ "boat-deck-at-sea-loop.mp3": {
+  "file": "phone/boat-deck-at-sea-loop.mp3",
+  "of": "3116cafe2b13ad7affc533cac9f0540bf3d3fe5e"
+ },
+ "bottleSplash.mp3": {
+  "file": "phone/bottleSplash.mp3",
+  "of": "7eea7bbcd57d13e31d29a573a0cd9cfb0cebc30c"
+ },
+ "bottleThrow.wav": {
+  "file": "phone/bottleThrow.mp3",
+  "of": "5bd8c60055fcc97a4e926a45c9abb4282793b1f5"
+ },
+ "cannon-fire-distant.mp3": {
+  "file": "phone/cannon-fire-distant.mp3",
+  "of": "3d5c0926e714fef69bc7a2a6190254502c5a9abf"
+ },
+ "cardHover.mp3": {
+  "file": "phone/cardHover.mp3",
+  "of": "c8844d91fefdf95d8decbd562df97fd532908231"
+ },
+ "clang.wav": {
+  "file": "phone/clang.mp3",
+  "of": "8ebe125fb69d38a236a42a21f80793eae0c77f34"
+ },
+ "click.mp3": {
+  "file": "phone/click.mp3",
+  "of": "bdd2184de108fe535b99bf62efe47ff83f1bb5e1"
+ },
+ "coin.wav": {
+  "file": "phone/coin.mp3",
+  "of": "cf16af2285d88a8e8cae81c850d0e9469f4e4475"
+ },
+ "creak.wav": {
+  "file": "phone/creak.mp3",
+  "of": "271ff424316d08cbd28fa9f3de4aef3197d48fd3"
+ },
+ "explosion-underwater.mp3": {
+  "file": "phone/explosion-underwater.mp3",
+  "of": "7bf58fe6f5e59d8469b438bba0d40466155eeb97"
+ },
+ "explosion.wav": {
+  "file": "phone/explosion.mp3",
+  "of": "2a0c610a877312fdfb55623660a209eb8438fd22"
+ },
+ "fire-crackle-after-blast.mp3": {
+  "file": "phone/fire-crackle-after-blast.mp3",
+  "of": "c286477274dc24c0dbf12d5c8a00f63ca0eb6458"
+ },
+ "mast.mp3": {
+  "file": "phone/mast.mp3",
+  "of": "869d07848106a0adce641e8877e0f7b1bf8a06f3"
+ },
+ "musicBattle.mp3": {
+  "file": "phone/musicBattle.mp3",
+  "of": "488b0e4b289ef46e2e094d9305ec09ccd52a1dbf"
+ },
+ "musicHome.mp3": {
+  "file": "phone/musicHome.mp3",
+  "of": "9f7ca7d687c18372618187af421785c5b7694866"
+ },
+ "paper.wav": {
+  "file": "phone/paper.mp3",
+  "of": "b74f7ed98ba0fe650f5999b757e27771979bb6f6"
+ },
+ "rain-heavy.mp3": {
+  "file": "phone/rain-heavy.mp3",
+  "of": "86b2cd468ece4930944233855aabab6e8399b86f"
+ },
+ "seagull-cry.mp3": {
+  "file": "phone/seagull-cry.mp3",
+  "of": "6f961ce5ad5f69fff1a96e80480dea1886fae9f3"
+ },
+ "seal.wav": {
+  "file": "phone/seal.mp3",
+  "of": "69a910fb7887b7b2c6c47c32f7623a30a3e0d2fc"
+ },
+ "sink.wav": {
+  "file": "phone/sink.mp3",
+  "of": "260593d56c03606a396e945bee415e01b245a40c"
+ },
+ "thunder.mp3": {
+  "file": "phone/thunder.mp3",
+  "of": "8f8dee5dec3021a906c01a356da80fad96c27c7f"
+ },
+ "treasure-reveal.mp3": {
+  "file": "phone/treasure-reveal.mp3",
+  "of": "9e91cf62e70b08cd347882a49768f8c4a68c88c3"
+ },
+ "wind.wav": {
+  "file": "phone/wind.wav",
+  "of": "ecda5a05b4ef5de3ec188a90ef6044f1c990c19b"
+ }
+}

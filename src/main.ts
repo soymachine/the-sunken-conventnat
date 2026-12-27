@@ -19,6 +19,7 @@ import { Tutorial } from './ui/tutorial';
 import { setCursorRotation } from './ui/cursors';
 import { HelmOpt, Hud, HudHandlers, Mode } from './ui/hud';
 import { Table, tableKind } from './ui/table';
+import { installed, keepAwake, phonePage } from './ui/app';
 import { atOnce } from './ui/aiming';
 import type { TouchPlay } from './ui/mobile/play';
 import { Lobby } from './ui/lobby';
@@ -26,15 +27,16 @@ import { Lobby } from './ui/lobby';
 const INK = 0x0d0b08, FOG = 0xcfc4a8;
 // The desk, or the phone's table (?ui=mobile).
 const mobile = tableKind() === 'mobile';
-if (mobile) { touchWords(); keepSeat(); }
+if (mobile) { phonePage(); touchWords(); keepSeat(); }
 // Spanish or English, chosen in Settings (or from the browser's language at first).
 startI18n();
-void boot();
+void boot(mobile);
 const canvas = document.getElementById('sea') as HTMLCanvasElement;
 installErrorReporting(canvas);
-const scene = new SeaScene(canvas);
+const scene = new SeaScene(canvas, mobile);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const sfx = new Sfx();
+const sfx = new Sfx(mobile);
+if (mobile) keepAwake(() => !!session && c.pub.phase !== 'over');
 scene.sound = (s) => sfx.play(s);
 scene.onSpectacle = (r, secs) => hud.standAside(r, secs);
 scene.rain = (on) => sfx.setRain(on);
@@ -149,6 +151,11 @@ async function layMobile(): Promise<Table> {
     drop: () => setDown(),
     refresh: () => refresh(),
   }, h, scene, canvas);
+  // No full screen where the browser has none (iPhone), nor once installed.
+  if (installed() || !document.documentElement.requestFullscreen) document.getElementById('fullMenu')!.style.display = 'none';
+  // Nothing is drawn while the port or an open book hides the charts.
+  const port = document.getElementById('lobby')!;
+  scene.covered = () => !port.hidden || !!document.querySelector('.guide, .shipViewer');
   return h;
 }
 let lastBot: { name: string; mode: Session['mode'] } | null = null;

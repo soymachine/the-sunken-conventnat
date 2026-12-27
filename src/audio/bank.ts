@@ -87,6 +87,11 @@ export async function localAll(): Promise<Record<string, Local>> {
 export const localSet = (id: string, v: Local) => tx('readwrite', (s) => s.put(v, id));
 export const localDel = (id: string) => tx('readwrite', (s) => s.delete(id));
 
+/** The phone's smaller copies of the recordings, by the name of the original (public/sfx/phone.json). */
+export async function phoneCopies(base = '/sfx/'): Promise<Record<string, { file: string }>> {
+  try { const r = await fetch(base + 'phone.json', { cache: 'no-cache' }); if (r.ok) return await r.json(); } catch { /* the originals will do */ }
+  return {};
+}
 /** The published bank (public/sfx/bank.json); missing names are blank. */
 export async function publishedBank(base = '/sfx/'): Promise<Bank> {
   try { const r = await fetch(base + 'bank.json', { cache: 'no-cache' }); if (r.ok) return await r.json() as Bank; } catch { /* none yet */ }

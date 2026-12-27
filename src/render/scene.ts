@@ -390,24 +390,95 @@ export class SeaScene {
   private frames = 0; private slow = 0; private laid = false;
   private time = 0;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  /* ---------- the phone: only what is seen, no oftener than needed ---------- */
+  /** What 'auto' gives up, step by step, when the phone cannot hold 30 pictures a second: sharpness first, then the
+   *  shadows. The step reached is kept, so the next battle starts where this one settled. */
+  private static STEPS: [ratio: number, shadows: boolean][] = [[2, true], [1.6, true], [1.6, false], [1.3, false], [1, false]];
+  private step = 0;
+  private late = 0; private drawn = 0; private since = 0; private lastDraw = 0; private stirred = 0;
+  /** Something covers the whole scene (the port, a book open over it): nothing is drawn until it goes. */
+  covered: () => boolean = () => false;
+  /** True when this turn of the screen is to be drawn: 60 a second under a finger or a moving camera, 30 while the
+   *  sea just rolls, 20 when nobody has touched it for a while. */
+  private due(now: number): boolean {
+    if (this.toWarm) return true;
+    if (this.covered()) return false;
+    const lively = this.quality === 'high' && (now - this.stirred < 400 || !!this.glide || !!this.cine);
+    const idle = now - this.stirred > 25_000 && !this.glide && !this.cine && !this.beats.length && !this.finale.active;
+    return now - this.lastDraw >= 1000 / (lively ? 60 : idle ? 20 : 30) - 4;
+  }
+  /** Keep count of the pictures that came late, and give something up when most of them do. */
+  private pace(now: number) {
+    const gap = now - this.lastDraw; this.lastDraw = now;
+    if (this.qualityPref !== 'auto' || this.step >= SeaScene.STEPS.length - 1) return;
+    if (gap > 600 || !this.drawn) { this.drawn = 1; this.late = 0; this.since = now; return; } // back from a pause
+    if (now - this.stirred > 24_000) return; // slow on purpose
+    this.drawn++; if (gap > 42) this.late++;
+    // Two seconds are enough to tell; one that crawls goes down two steps at once.
+    const took = now - this.since;
+    if (took < 2000 || this.drawn < 8) return;
+    if (this.late > this.drawn / 2) { this.stepTo(this.step + (took / this.drawn > 90 ? 2 : 1)); try { localStorage.setItem('tsc:step', String(this.step)); } catch { /* storage unavailable */ } }
+    this.drawn = this.late = 0;
+  }
+  private stepTo(n: number) {
+    const was = this.shadows();
+    this.step = Math.max(0, Math.min(SeaScene.STEPS.length - 1, n));
+    this.quality = this.qualityPref === 'low' || (this.qualityPref === 'auto' && this.step === SeaScene.STEPS.length - 1) ? 'low' : 'high';
+    this.drawn = this.late = 0;
+    const on = this.shadows();
+    this.sharpness();
+    if (on !== was) {
+      this.renderer.shadowMap.enabled = this.sun.castShadow = on;
+      this.refreshMaterials(); this.toWarm = true;
+    }
+    this.resize();
+  }
+  private shadows() { return this.phone ? this.quality === 'high' && (this.qualityPref === 'high' || SeaScene.STEPS[this.step][1]) : this.quality === 'high'; }
+  /** The chart out of view, and what blows over it, are left out; the sun's shadows follow the chart in view. */
+  private onlySeen() {
+    if (!this.solo) return;
+    const far = HALF * this.zoom + 1.5;
+    (['enemy', 'own'] as Side[]).forEach((side, i) => {
+      const seen = Math.abs(origin[side].z + HALF - this.target.z) < HALF + far;
+      this.seas[side].mesh.visible = this.paperShadows[i].visible = seen;
+      this.shadowPlanes[i].visible = seen && this.shadows();
+      this.weather.show(side, seen);
+    });
+    const at = this.home();
+    if (!this.sun.target.position.equals(at)) { this.sun.target.position.copy(at); this.sun.position.set(at.x - 9, 16, at.z + 8); this.sun.target.updateMatrixWorld(); }
+    // Shadows move slowly: every other picture is enough.
+    if ((this.odd = !this.odd)) this.renderer.shadowMap.needsUpdate = true;
+  }
+  private odd = false;
+  /** How far the sun's shadows are worked out: over both charts, or the only one in view. */
+  private sunReach() {
+    const sc = this.sun.shadow.camera, r = this.phone ? HALF + 4 : N + 3;
+    sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.updateProjectionMatrix();
+  }
+
+  constructor(private canvas: HTMLCanvasElement, private phone = false) {
     const forced = new URLSearchParams(location.search).get('q') as Quality | null;
     let stored: string | null = null;
     try { stored = localStorage.getItem('tsc:quality'); } catch { /* storage unavailable */ }
     this.qualityPref = forced ?? (stored === 'high' || stored === 'low' ? stored : 'auto');
     this.quality = this.qualityPref === 'low' ? 'low' : 'high';
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    if (phone && this.qualityPref === 'auto') {
+      // Never from the very bottom: a phone that was only hot last time gets another chance.
+      try { this.step = Math.max(0, Math.min(SeaScene.STEPS.length - 2, Number(localStorage.getItem('tsc:step')) || 0)); } catch { /* storage unavailable */ }
+    }
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: phone ? 'default' : 'high-performance' });
     this.sharpness();
-    this.renderer.shadowMap.enabled = this.quality === 'high';
+    this.renderer.shadowMap.enabled = this.shadows();
+    if (phone) this.renderer.shadowMap.autoUpdate = false;
     this.scene.background = new THREE.Color(C.ink);
     this.scene.add(this.hemi);
     this.sun.position.set(-9, 16, 8);
-    this.sun.castShadow = this.quality === 'high';
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.castShadow = this.shadows();
+    this.sun.shadow.mapSize.setScalar(phone ? 1024 : 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = -N - 3; sc.right = N + 3; sc.top = N + 3; sc.bottom = -N - 3; sc.near = 1; sc.far = 60;
+    sc.near = 1; sc.far = 60; this.sunReach();
     this.sun.shadow.bias = -0.002;
-    this.scene.add(this.sun);
+    this.scene.add(this.sun, this.sun.target);
     this.scene.add(this.chartTable());
     this.seas = { enemy: new Sea(true), own: new Sea(false) };
     for (const side of ['enemy', 'own'] as Side[]) {
@@ -417,15 +488,17 @@ export class SeaScene {
       shGeo.rotateX(-Math.PI / 2);
       const sh = new THREE.Mesh(shGeo, new THREE.ShadowMaterial({ opacity: 0.32 }));
       sh.receiveShadow = true; sh.userData.lift = 0.03;
-      sh.visible = this.quality === 'high';
+      sh.visible = this.shadows();
       this.shadowPlanes.push(sh);
       this.scene.add(sh);
     }
     this.scene.add(this.marks, this.shipsGroup, this.misc, this.hl, this.fx.group, this.kraken.group, this.weather.group, this.finale.group);
-    if (this.quality === 'high') this.post = new Post(this.renderer, this.scene, this.camera);
+    // The phone goes without the last passes (glow, soft focus, print): they cost more than all the rest together.
+    if (this.quality === 'high' && !phone) this.post = new Post(this.renderer, this.scene, this.camera);
     void loadSinkFx();
     try { if (localStorage.getItem('tsc:style') === 'pixel') this.pixel = new Pixel(this.renderer, this.scene, this.camera); } catch { /* storage unavailable */ }
     addEventListener('resize', () => this.resize());
+    if (phone) for (const ev of ['pointerdown', 'pointermove'] as const) addEventListener(ev, () => { this.stirred = performance.now(); }, { passive: true });
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!this.cine) this.wheel(e); }, { passive: false });
     // Hold the middle button and drag to slide the charts under the camera.
     canvas.addEventListener('pointerdown', (e) => {
@@ -477,7 +550,12 @@ export class SeaScene {
     void Promise.allSettled([props, hulls]).then(() => { this.toWarm = true; });
     let prev = performance.now();
     const loop = () => {
-      const now = performance.now(), real = Math.min(0.05, (now - prev) / 1000);
+      const now = performance.now();
+      if (phone) {
+        if (!this.due(now)) { if (this.covered()) prev = now; requestAnimationFrame(loop); return; }
+        this.pace(now);
+      }
+      const real = Math.min(0.05, (now - prev) / 1000);
       // The hit-stop: for a moment after a great blast the world almost holds its breath.
       const dt = this.hitStop > 0 ? real * 0.06 : real * this.tempo;
       this.hitStop = Math.max(0, this.hitStop - real);
@@ -489,7 +567,7 @@ export class SeaScene {
       this.fx.over(this.finale.active);
       this.frame(dt, this.time);
       // Drop the expensive passes on machines that cannot keep up (unless a quality was forced).
-      if (this.qualityPref === 'auto' && this.quality === 'high' && this.frames++ > 20 && this.frames < 140) {
+      if (!phone && this.qualityPref === 'auto' && this.quality === 'high' && this.frames++ > 20 && this.frames < 140) {
         if (dt > 0.036) this.slow++;
         if (this.frames === 139 && this.slow > 70) this.lower();
       }
@@ -570,6 +648,7 @@ export class SeaScene {
   setQuality(q: Quality) {
     this.qualityPref = q;
     try { localStorage.setItem('tsc:quality', q); } catch { /* storage unavailable */ }
+    if (this.phone) { const was = this.renderer.shadowMap.enabled; this.stepTo(0); if (was !== this.shadows()) this.toWarm = true; try { localStorage.removeItem('tsc:step'); } catch { /* storage unavailable */ } return; }
     if (q === 'low') this.lower();
     else { this.raise(); this.frames = 0; this.slow = 0; }
   }
@@ -598,7 +677,8 @@ export class SeaScene {
   /** Low quality draws one pixel per point of the screen, a quarter of what a Retina display has; the page's own
    *  costly touches (moving filters and blends over the picture) go too: see `.lowq` in hud.css. */
   private sharpness() {
-    this.renderer.setPixelRatio(this.quality === 'low' ? 1 : Math.min(devicePixelRatio, 2));
+    const most = this.phone && this.qualityPref === 'auto' ? SeaScene.STEPS[this.step][0] : 2;
+    this.renderer.setPixelRatio(this.quality === 'low' ? 1 : Math.min(devicePixelRatio, most));
     document.documentElement.classList.toggle('lowq', this.quality === 'low');
   }
 
@@ -676,8 +756,7 @@ export class SeaScene {
     }
     for (const sh of this.shadowPlanes) { sh.geometry.dispose(); sh.geometry = new THREE.PlaneGeometry(N, N, 32, 32).rotateX(-Math.PI / 2); }
     for (const ps of this.paperShadows) { ps.geometry.dispose(); ps.geometry = new THREE.PlaneGeometry(N + 4, N + 4); }
-    const sc = this.sun.shadow.camera;
-    sc.left = -N - 3; sc.right = N + 3; sc.top = N + 3; sc.bottom = -N - 3; sc.updateProjectionMatrix();
+    this.sunReach();
     origin = this.solo ? APART : STACKED; this.laid = false; this.zoom = 1; this.target.copy(this.home());
     this.resize();
   }
@@ -792,6 +871,8 @@ export class SeaScene {
     const low = h <= 480, wide = w > 1000 && !low;
     const safe = this.free ? this.free() : wide ? { left: 268, right: 232, top: w < 1400 ? 112 : 74, bottom: 196 }
       : low ? { left: 60, right: 60, top: 50, bottom: 84 } : { left: 6, right: 6, top: 116, bottom: 112 };
+    // A few points more than the stage, so no edge shows as the bars fold.
+    if (this.free) this.window0 = { left: Math.max(0, safe.left - 8), bottom: Math.max(0, safe.bottom - 8), width: w - Math.max(0, safe.left - 8) - Math.max(0, safe.right - 8), height: h - Math.max(0, safe.top - 8) - Math.max(0, safe.bottom - 8) };
     // Keep the charts' band in focus: the free space between the top bar and the helm.
     this.post?.setFocus(1 - (safe.top + (h - safe.bottom)) / 2 / h, (h - safe.top - safe.bottom) / h * 0.42);
     const layout = this.solo ? APART : (wide || low) && w / h > 1.25 ? ABREAST : STACKED;
@@ -1071,6 +1152,7 @@ export class SeaScene {
     this.seas.own.setGust(this.weather.gust); this.seas.enemy.setGust(this.weather.gust);
     this.seas.own.update(dt, t); this.seas.enemy.update(dt, t);
     this.weather.update(dt, t, this.camera);
+    this.onlySeen();
     // Under the northern lights the whole table goes dim and a little blue.
     const night = this.weather.night;
     this.hemi.intensity = 2.0 * (1 - 0.5 * night); this.sun.intensity = 1.7 * (1 - 0.65 * night);
@@ -1109,10 +1191,20 @@ export class SeaScene {
     this.glideFrame(); this.cineFrame(t);
     this.camera.position.copy(this.camPos);
     if (this.shakeAmt > 0.002) this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * this.shakeAmt, (Math.random() - 0.5) * this.shakeAmt, 0));
-    if (this.toWarm) { this.toWarm = false; this.warm(t); }
+    if (this.toWarm) { this.toWarm = false; this.warm(t); this.drawn = 0; }
     this.picture(t);
   }
-  private picture(t: number) { if (this.pixel) this.pixel.render(); else if (this.post) this.post.render(t); else this.renderer.render(this.scene, this.camera); }
+  private picture(t: number) {
+    if (this.pixel) this.pixel.render(); else if (this.post) this.post.render(t);
+    else if (this.window0) {
+      // The phone's bars hide the rest of the page for good: nothing is painted under them.
+      const { left, bottom, width, height } = this.window0;
+      this.renderer.setScissorTest(true); this.renderer.setScissor(left, bottom, width, height);
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setScissorTest(false);
+    } else this.renderer.render(this.scene, this.camera);
+  }
+  private window0: { left: number; bottom: number; width: number; height: number } | null = null;
 
   private toWarm = false;
   /**
