@@ -162,8 +162,8 @@ export class Lobby {
         <div class="seg" role="radiogroup" aria-label="Sound"><button type="button" data-keep="1" data-snd="on">On</button><button type="button" data-keep="1" data-snd="off">Off</button></div>
         <div class="vols">${[['music', 'Music'], ['sfx', 'Effects'], ['ambience', 'Ambience'], ['ui', 'Interface']].map(([k, n]) => `<label><span>${n}</span><input type="range" min="0" max="1" step="0.05" data-vol="${k}" aria-label="${n}"></label>`).join('')}</div>
         ${phone || coarse() ? `<p class="opt">Table</p>
-        <div class="seg" role="radiogroup" aria-label="Table"><button type="button" data-keep="1" data-table="mobile"${phone ? ' class="on"' : ''}>Phone</button><button type="button" data-keep="1" data-table="desk"${phone ? '' : ' class="on"'}>Computer</button></div>` : ''}
-        ${phone ? `<div class="instBox" hidden><button type="button" class="ghost" id="installGo" data-keep="1">Install on this phone</button><p class="opt instHow">To install it: Share, then “Add to Home Screen”. If you have an account, sign in again there.</p></div>` : ''}
+        <div class="seg" role="radiogroup" aria-label="Table"><button type="button" data-keep="1" data-table="mobile"${phone ? ' class="on"' : ''}>Touch</button><button type="button" data-keep="1" data-table="desk"${phone ? '' : ' class="on"'}>Computer</button></div>` : ''}
+        ${phone ? `<div class="instBox" hidden><button type="button" class="ghost" id="installGo" data-keep="1">Install the game</button><p class="opt instHow">To install it: Share, then “Add to Home Screen”. If you have an account, sign in again there.</p></div>` : ''}
       </div>
       ${docks[v]}
       <footer class="hFoot">

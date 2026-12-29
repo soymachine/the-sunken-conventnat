@@ -42,7 +42,7 @@ export class MobileHud extends Hud implements Table {
     r.insertAdjacentHTML('beforeend', `
       <header class="mTop"><button type="button" class="mMenuBtn" aria-label="Menu" aria-haspopup="true">≡</button></header>
       <div class="mStrip">
-        <button type="button" class="mFleet" aria-label="Enemy fleet"></button>
+        <button type="button" class="mFleet" aria-label="Enemy fleet"></button><button type="button" class="mFleet mOther" aria-label="Enemy fleet"></button>
         <button type="button" class="mChip" id="mWind" aria-label="Wind"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12 L17 12 M12 6 L18.5 12 L12 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><b></b></button>
         <button type="button" class="mChip" id="mMael" aria-label="Maelstrom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12 a1.6 1.6 0 0 1 3 1 a4 4 0 0 1 -7 0 a6 6 0 0 1 10 -5 a8 8 0 0 1 -1 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><b></b></button>
         <button type="button" class="mChip" id="mPurse" aria-label="Quartermaster"></button>
@@ -86,7 +86,7 @@ export class MobileHud extends Hud implements Table {
     // The sheets that rise from the bottom; the shade behind them puts them away.
     const toggle = (s: Sheet) => this.open(this.sheet === s ? null : s);
     q<HTMLElement>('.capMedal.mine').onclick = () => toggle('mine');
-    q<HTMLElement>('.mFleet').onclick = () => toggle(this.side === 'own' ? 'mine' : 'foe');
+    r.querySelectorAll<HTMLElement>('.mFleet').forEach((b) => { b.onclick = () => toggle(b.dataset.side === 'own' ? 'mine' : 'foe'); });
     q<HTMLElement>('.mMenuBtn').onclick = () => toggle('menu');
     q<HTMLElement>('#mPurse').onclick = () => toggle('shop');
     q<HTMLElement>('#mWind').onclick = () => this.info('The wind', this.windHelp);
@@ -155,7 +155,13 @@ export class MobileHud extends Hud implements Table {
     this.strip();
   }
   private strip() {
-    const b = this.q<HTMLElement>('.mFleet'), own = this.side === 'own';
+    // The chart in view first; a tablet lying down has room for both fleets.
+    const [here, other] = this.root.querySelectorAll<HTMLElement>('.mFleet');
+    this.fleet(here, this.side); this.fleet(other, this.side === 'own' ? 'enemy' : 'own');
+  }
+  private fleet(b: HTMLElement, side: Side) {
+    const own = side === 'own';
+    b.dataset.side = side;
     const ships = [...this.root.querySelectorAll<HTMLElement>(own ? '#fleet li' : '#foeFleet li')];
     b.innerHTML = `<small>${own ? 'Your fleet' : 'Enemy fleet'}</small><span>${ships.map((li) => `<u class="${li.className}">${li.querySelector('.pips')?.innerHTML ?? ''}</u>`).join('')}</span>`;
     b.setAttribute('aria-label', own ? 'Your fleet' : 'Enemy fleet');

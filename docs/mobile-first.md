@@ -1,6 +1,6 @@
 # Versión móvil, pensada desde el móvil
 
-**Estado:** hechas las fases 0 a 4, publicadas en la 0.60.0 (ver [Estado](#estado)). Queda la 5.
+**Estado:** hechas las fases 0 a 4, publicadas en la 0.60.0, y la 5, sin publicar todavía (ver [Estado](#estado)). Falta probarlo en aparatos reales.
 
 ![Hoy y propuesta](ui/mobile_first.jpg)
 
@@ -67,7 +67,7 @@ La fase 0 es la clave: sin ella habría dos copias de la lógica, y cada carta n
 
 ### Estado
 
-**Hechas las fases 0, 1, 2, 3 y 4 (publicadas en la 0.60.0).** Un teléfono recibe ya la mesa móvil: pantalla táctil y lado corto de menos de 540 px. Se cambia en
+**Hechas las fases 0, 1, 2, 3 y 4 (publicadas en la 0.60.0).** Un teléfono recibe ya la mesa móvil (y desde la fase 5 también una tableta: toda pantalla táctil sin ratón). Se cambia en
 Ajustes → Mesa, o con `?ui=mobile` y `?ui=desktop` mientras dure la pestaña.
 
 - `src/ui/table.ts`: lo que toda mesa debe ofrecer a `main.ts`, y qué mesa se abre.
@@ -168,3 +168,19 @@ El juego elige la mesa al abrirse, por el tipo de puntero y el lado corto de la 
 3. **¿Tiendas de apps?** Recomendado: ahora no. Primero la web instalable; más adelante, la misma versión se puede empaquetar.
 
 `plan-monetization.md` dice que el juego no se dirige al móvil. Si se aprueba este plan, hay que actualizarlo.
+
+#### Fase 5: horizontal y tableta
+
+- **La tableta recibe la mesa táctil** en vez de la de escritorio, que le dejaba casillas de 18 px, letra de 8 a 11 px, botones de 30 px y disparaba al primer toque. Quien prefiera la otra la tiene en Ajustes → Mesa → Ordenador.
+- **Tableta tumbada: las dos cartas a la vez**, como en el escritorio. Tocar una casilla de cualquiera de las dos se vuelve hacia ella y acerca la vista a 45 px; se confirma igual que en el teléfono. Las barras comparten línea y cuentan las dos flotas.
+- **Tableta en vertical:** una sola carta, grande, con las pestañas del teléfono.
+- Portada, comandantes, reglas y hojas tienen un ancho máximo en lugar de estirarse. Girar la tableta a medio apuntar conserva la mira.
+- **Móvil tumbado:** la mano va en filas y se ven todas las cartas sin deslizar.
+
+| Casilla con la carta entera | Antes | Fase 5 |
+|---|---|---|
+| Tableta 1180×820 | 18 px | 31,7 px |
+| Tableta 1133×744 | 16,7 px | 27,6 px |
+| Tableta 820×1180 | 27,3 px | 45 px |
+
+Medido en un navegador que simula los tamaños. No probado en una tableta ni en un teléfono de verdad.

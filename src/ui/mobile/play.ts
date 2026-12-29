@@ -69,7 +69,10 @@ export class TouchPlay {
     canvas.addEventListener('click', (e) => {
       if (this.ate) { this.ate = false; return; }
       const cell = scene.pick(e);
-      if (cell && cell.side === this.side) this.tap(cell);
+      if (!cell) return;
+      // With both charts in view (a tablet lying down) a touch on the other one turns to it.
+      if (cell.side !== this.side) { if (!scene.both || !this.mine || this.c?.pub.phase !== 'battle') return; this.choose(cell.side); }
+      this.tap(cell);
     });
     const follow = () => { this.sight(); requestAnimationFrame(follow); };
     requestAnimationFrame(follow);
