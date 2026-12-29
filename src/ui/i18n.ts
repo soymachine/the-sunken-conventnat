@@ -94,6 +94,7 @@ const EXACT: Record<string, string> = {
   'Online rooms need a Firebase project — see docs/FIREBASE_SETUP.md.': 'Las salas online necesitan un proyecto de Firebase: mira docs/FIREBASE_SETUP.md.',
   'Hailing the room…': 'Llamando a la sala…', 'No room with that code, or its battle is over.': 'No hay ninguna sala con ese código, o su batalla ya terminó.',
   // Settings
+  'Anonymous statistics': 'Estadística anónima', 'Whether battles are finished and players come back. No names, no identifiers.': 'Si se terminan las batallas y si los jugadores vuelven. Sin nombres ni identificadores.',
   Settings: 'Ajustes', Sound: 'Sonido', On: 'Sí', Off: 'No', '3D quality': 'Calidad 3D', Auto: 'Auto', High: 'Alta', Low: 'Baja', Language: 'Idioma', Music: 'Música', Effects: 'Efectos', Ambience: 'Ambiente', Interface: 'Interfaz', 'Full screen': 'Pantalla completa', 'Leave full screen': 'Salir de pantalla completa',
   'Auto steps down by itself if the game runs slowly. Low drops shadows, glow and the print grade.': 'Auto baja la calidad sola si el juego va lento. Baja quita sombras, brillos y el tono de grabado.',
   Debug: 'Depuración', Sky: 'Cielo', 'Sun rays': 'Rayos de sol', Aurora: 'Aurora', Clear: 'Despejado', Pointer: 'Puntero', Brass: 'Latón', Quill: 'Pluma', System: 'Sistema',

@@ -8,6 +8,7 @@
 // Each of 1–3 shows a different button tied to the logo: a wave of its teal sea (1), its ribbon held by two
 // tentacles (2), its anchor on the compass rose, weighed as you sail (3).
 import './home.css';
+import { setStats, statsOn } from '../net/stats';
 import { Mode, TURN_SECONDS } from '../game/engine';
 import { Lang, getLang, setLang, tr } from './i18n';
 import { openHowTo } from './howto';
@@ -161,6 +162,8 @@ export class Lobby {
         <p class="opt">Sound</p>
         <div class="seg" role="radiogroup" aria-label="Sound"><button type="button" data-keep="1" data-snd="on">On</button><button type="button" data-keep="1" data-snd="off">Off</button></div>
         <div class="vols">${[['music', 'Music'], ['sfx', 'Effects'], ['ambience', 'Ambience'], ['ui', 'Interface']].map(([k, n]) => `<label><span>${n}</span><input type="range" min="0" max="1" step="0.05" data-vol="${k}" aria-label="${n}"></label>`).join('')}</div>
+        <p class="opt" title="Whether battles are finished and players come back. No names, no identifiers.">Anonymous statistics</p>
+        <div class="seg" role="radiogroup" aria-label="Anonymous statistics"><button type="button" data-keep="1" data-stats="on">On</button><button type="button" data-keep="1" data-stats="off">Off</button></div>
         ${phone || coarse() ? `<p class="opt">Table</p>
         <div class="seg" role="radiogroup" aria-label="Table"><button type="button" data-keep="1" data-table="mobile"${phone ? ' class="on"' : ''}>Touch</button><button type="button" data-keep="1" data-table="desk"${phone ? '' : ' class="on"'}>Computer</button></div>` : ''}
         ${phone ? `<div class="instBox" hidden><button type="button" class="ghost" id="installGo" data-keep="1">Install the game</button><p class="opt instHow">To install it: Share, then “Add to Home Screen”. If you have an account, sign in again there.</p></div>` : ''}
@@ -178,6 +181,7 @@ export class Lobby {
       this.root.querySelectorAll<HTMLElement>('[data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === getLang()));
       const muted = on.sound?.muted() ?? false;
       this.root.querySelectorAll<HTMLElement>('[data-snd]').forEach((b) => b.classList.toggle('on', (b.dataset.snd === 'off') === muted));
+      this.root.querySelectorAll<HTMLElement>('[data-stats]').forEach((b) => b.classList.toggle('on', (b.dataset.stats === 'on') === statsOn()));
       const vol = on.sound?.vol() ?? {};
       this.root.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((i) => { i.value = String(vol[i.dataset.vol!] ?? 1); i.disabled = muted; });
     };
@@ -187,6 +191,7 @@ export class Lobby {
     addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) openSet(false); });
     this.root.querySelectorAll<HTMLElement>('[data-lang]').forEach((b) => (b.onclick = () => { setLang(b.dataset.lang as Lang); paintSet(); }));
     this.root.querySelectorAll<HTMLElement>('[data-snd]').forEach((b) => (b.onclick = () => { if ((b.dataset.snd === 'off') !== (on.sound?.muted() ?? false)) on.sound?.toggle(); paintSet(); }));
+    this.root.querySelectorAll<HTMLElement>('[data-stats]').forEach((b) => (b.onclick = () => { setStats(b.dataset.stats === 'on'); paintSet(); }));
     this.root.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((i) => (i.oninput = () => on.sound?.setVol(i.dataset.vol as 'music', +i.value)));
     this.root.querySelectorAll<HTMLElement>('[data-table]').forEach((b) => (b.onclick = () => { if (!b.classList.contains('on')) chooseTable(b.dataset.table as TableKind); }));
     paintSet();

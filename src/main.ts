@@ -4,6 +4,7 @@ import './ui/hud.css';
 import { CMDS, Client, FORFEIT_SECONDS, TURN_SECONDS, Msg, Snapshot, afloat, krakenSeals, roleOf, turnEnder } from './game/engine';
 import { PHRASES, SEA_WATER, cleanName, isPhrase } from './game/phrases';
 import { recordMatch } from './net/account';
+import { Battle, battleBegun, battleOpened, battleOver, roomOpened, searched, startStats, tutorialOver } from './net/stats';
 import { ITEMS, Item } from './game/powerups';
 import { CellResult, Dir, Ship, Way, ZONE, ahead, attackCells, bowCell, cellName, clampZone, fits, flooded, headingOf, inBoard, legalPlacement, pivotCell, randomFleet, shipAt, shipCells, turned, MAELSTROM_ROUND, N, becalmed } from './game/rules';
 import { verify } from './game/verify';
@@ -33,6 +34,7 @@ startI18n();
 void boot(mobile);
 const canvas = document.getElementById('sea') as HTMLCanvasElement;
 installErrorReporting(canvas);
+startStats(mobile);
 const scene = new SeaScene(canvas, mobile);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sfx = new Sfx(mobile);
@@ -193,7 +195,9 @@ async function follow(s: Session, code: string) {
   try { switchTo(s, await joinRoom(code)); }
   catch { rematchBusy = false; hud.setRematch('error', c.foeSide.name || ''); }
 }
+let rematchRoom = '';
 function switchTo(old: Session, ns: Session) {
+  rematchRoom = ns.code ?? '';
   rematchStop?.(); rematchStop = null; rematchBusy = false;
   try { localStorage.removeItem(storeKey()); localStorage.removeItem(seatKey()); } catch { /* ignore */ }
   old.finished?.(); old.close();
@@ -211,6 +215,7 @@ const tutorial = new Tutorial((side) => {
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x = Math.min(...xs) - 20, y = Math.min(...ys) - 20;
   return { x, y, w: Math.max(...xs) + 20 - x, h: Math.max(...ys) + 20 - y };
 }, () => hud.heralding || !!document.querySelector('#hud.m-panel, #hud.m-helm, #hud[data-sheet]') || !!document.querySelector('.cmdModal') || !session, phoneSteps);
+tutorial.onStop = tutorialOver;
 // The note also follows what changes between redraws (the turn ribbon passing, a card rising).
 setInterval(() => { if (session && tutorial.active) tutorial.update(c); }, 400);
 const lobby = new Lobby({
@@ -226,6 +231,7 @@ const lobby = new Lobby({
     lobby.busy(true);
     try {
       const s = await createRoom(mode);
+      roomOpened(mode);
       location.hash = s.code;
       await sit(s, name);
     } catch (e) { lobby.busy(false); lobby.status((e as Error).message, true); }
@@ -242,6 +248,7 @@ const lobby = new Lobby({
     const q = seeking = quickMatch(mode, name, (n) => { others = n; paint(); });
     try {
       const s = await q.done;
+      searched(mode, !!s && seeking === q, (performance.now() - t0) / 1000);
       if (s && seeking === q) { location.hash = s.code; void start(s, name); }
       else s?.close();
     } catch (e) { lobby.status((e as Error).message || 'The online match failed. Try again.', true); }
@@ -359,6 +366,7 @@ async function start(s: Session, name: string) {
   const snap = s instanceof LocalSession ? s.saved?.me ?? null : readJson<Snapshot>(storeKey());
   if (s.code) try { localStorage.setItem(seatKey(), PAGE); } catch { /* ignore */ }
   if (snap) c.restore(snap);
+  battleOpened(battle(s));
   mode = 'fire'; selected = lifted = handled = null; busy = false; queue.length = 0; foeOnline = true; flying.clear();
   scene.reset(); touch?.reset();
   seen.storm = seen.tide = seen.ring = 0; seen.seals = -1;
@@ -429,6 +437,17 @@ function battleStats() {
   };
 }
 
+/** For the anonymous statistics: which battle this is (the key stays in this browser), and what has become of it. */
+const battle = (s: Session): Battle => ({ key: `${s.code ?? 'machine'}:${s.seed}`, mode: s.mode, vs: !s.code ? 'machine' : s.stranger ? 'quick' : 'friend', seat: s.me, again: !!s.code && s.code === rematchRoom });
+function countBattle() {
+  if (!session) return;
+  const p = c.pub, cmd = c.side.cmd ?? 'none';
+  if (p.phase === 'battle') battleBegun(battle(session), cmd);
+  if (p.phase === 'over') battleOver(battle(session), p.winner === c.me ? 'win' : p.reason === 'resign' ? 'quit' : 'loss', p.round, cmd, p.reason ?? 'fleet');
+}
+// The page closes with a battle under way (one kept for coming back to is not closing).
+addEventListener('pagehide', (e) => { if (!e.persisted && session && c.pub.phase === 'battle') battleOver(battle(session), 'left', c.pub.round, c.side.cmd ?? 'none'); });
+
 /** When a battle ends, a signed-in captain's log gains it (online: once the other's log is checked, or after 20 s). */
 let recorded = '';
 function recordBattle(fair?: boolean) {
@@ -449,6 +468,7 @@ function recordBattle(fair?: boolean) {
 
 function leave() {
   stopCountdown();
+  countBattle();
   if (tutorial.active) tutorial.stop(false);
   try { localStorage.removeItem(storeKey()); localStorage.removeItem(seatKey()); localStorage.removeItem(session?.code ? ROOM : SOLO); } catch { /* ignore */ }
   rematchStop?.(); rematchStop = null;
@@ -843,6 +863,7 @@ function refresh() {
   pointerFor();
   soundtrack();
   if (!session) return;
+  countBattle();
   refreshHud();
   hud.aim(aimArrow());
   touch?.sync();

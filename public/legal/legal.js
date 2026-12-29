@@ -4,6 +4,8 @@ const LEGAL = {
   country: { en: 'Spain', es: 'España' },
   contact: 'dani.moya.teruel@gmail.com',
   updated: { en: '8 December 2026', es: '8 de diciembre de 2026' },
+  // The privacy policy, apart from the terms.
+  privacyUpdated: { en: '29 December 2026', es: '29 de diciembre de 2026' },
   // The credits change with the art, apart from the privacy policy and terms.
   creditsUpdated: { en: '8 December 2026', es: '8 de diciembre de 2026' },
 };

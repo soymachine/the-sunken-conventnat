@@ -59,7 +59,10 @@ export class Tutorial {
 
   get active() { return this.i >= 0; }
   start(c: Client) { this.c = c; this.go(0); }
+  /** Told how the guide ended (seen through, skipped, or left with the battle) and at which step, from 1. */
+  onStop?: (how: 'done' | 'skip' | 'left', step: number) => void;
   stop(finished = true) {
+    if (this.active) this.onStop?.(!finished ? 'left' : this.i >= this.steps.length - 1 ? 'done' : 'skip', this.i + 1);
     this.i = -1; this.box.hidden = this.ring.hidden = true;
     if (finished) try { localStorage.setItem(KEY, 'done'); } catch { /* ignore */ }
   }
