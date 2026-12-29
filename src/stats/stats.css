@@ -1,0 +1,31 @@
+/* On top of the portals desk's look (clients.css). --new and --back are the two series of the daily chart. */
+:root { --new: #8c2f1b; --back: #b08d3c; --track: rgba(26, 18, 8, .1); }
+#app { max-width: 1120px; }
+.bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 14px; }
+.bar label { color: #b9a681; margin: 0; } .bar select { width: auto; min-width: 130px; display: block; }
+.bar .mine { margin-left: auto; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.card.wide { grid-column: 1 / -1; }
+.card { min-width: 0; }
+.card > p.sub { margin: -4px 0 10px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.tile b { display: block; font: 400 34px/1.1 var(--body); } .tile span { font: 700 10px var(--label); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.tile small { display: block; color: var(--muted); font-size: 14px; }
+.hb { display: grid; grid-template-columns: 190px 1fr 130px; gap: 10px; align-items: center; margin: 7px 0; }
+.hb.short { grid-template-columns: 90px 1fr 60px; }
+.hb .track { background: var(--track); height: 14px; border-radius: 0 4px 4px 0; position: relative; }
+.hb .fill { background: var(--new); height: 100%; border-radius: 0 4px 4px 0; }
+.hb .val, td.n, th.n { text-align: right; font-variant-numeric: tabular-nums lining-nums; }
+.goal { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; padding: 9px 0; border-top: 1px solid var(--line); }
+.goal:first-of-type { border-top: 0; } .goal b { font-size: 21px; font-weight: 400; } .goal small { color: var(--muted); font-size: 14px; }
+.goal .st { text-align: right; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th { font: 700 10px var(--label); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); text-align: left; }
+th, td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); }
+.days { width: 100%; min-width: 640px; height: auto; display: block; } .days text { font: 12px var(--body); fill: var(--muted); }
+.legend { display: flex; gap: 16px; font-size: 14px; margin-bottom: 6px; } .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 5px; }
+.tip { position: fixed; z-index: 5; pointer-events: none; background: var(--ink); color: var(--paper); padding: 6px 10px; border-radius: 3px; font-size: 14px; white-space: pre-line; }
+.empty { color: var(--muted); font-style: italic; }
+details summary { cursor: pointer; color: var(--muted); font-size: 14px; margin-top: 6px; }
+@media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hb { grid-template-columns: 110px 1fr 92px; } header { flex-wrap: wrap; gap: 8px; } .bar .mine { margin-left: 0; } }

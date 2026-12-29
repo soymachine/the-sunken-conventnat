@@ -75,6 +75,8 @@ add `?q=low` or `?q=high` to the address to force either.
 - `src/net` — sessions: local (against the bot) and Firebase
 - `src/render` — scene, sea shader, ships, particle effects, post-processing
 - `src/ui` — HUD, lobby and synthesised sound
+- `src/stats` — the statistics desk (`/stats.html`) and its figures; the events are sent by `src/net/stats.ts`
+  (`docs/analytics.md`)
 
 ## Version
 

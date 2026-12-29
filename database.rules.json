@@ -211,6 +211,82 @@
       "$uid": {
         ".read": "auth != null && auth.uid === $uid"
       }
+    },
+    "stats": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      "$day": {
+        ".write": "auth != null && root.child('admins').child(auth.uid).val() === true && !newData.exists()",
+        "$id": {
+          ".write": "!data.exists() && newData.exists()",
+          ".validate": "$day.matches(/^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) && $id.length === 20 && newData.hasChildren(['k', 'src', 'ui', 'lang', 'v', 't'])",
+          "k": {
+            ".validate": "newData.isString() && newData.val().matches(/^(visit|open|fight|end|tutorial|seek|room)$/)"
+          },
+          "t": {
+            ".validate": "newData.val() === now"
+          },
+          "src": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9.-]+$/) && newData.val().length <= 40"
+          },
+          "ui": {
+            ".validate": "newData.isString() && newData.val().matches(/^(desk|phone)$/)"
+          },
+          "lang": {
+            ".validate": "newData.isString() && newData.val().matches(/^(en|es)$/)"
+          },
+          "v": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "d": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 400"
+          },
+          "r": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 400"
+          },
+          "n": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100000"
+          },
+          "mode": {
+            ".validate": "newData.isString() && newData.val().matches(/^(classic|blitz|convoy)$/)"
+          },
+          "vs": {
+            ".validate": "newData.isString() && newData.val().matches(/^(machine|friend|quick)$/)"
+          },
+          "seat": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+          },
+          "cmd": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "how": {
+            ".validate": "newData.isString() && newData.val().matches(/^(win|loss|quit|left|done|skip)$/)"
+          },
+          "reason": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "rounds": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999"
+          },
+          "mins": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 600"
+          },
+          "step": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 50"
+          },
+          "secs": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600"
+          },
+          "found": {
+            ".validate": "newData.isBoolean()"
+          },
+          "again": {
+            ".validate": "newData.isBoolean()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }
