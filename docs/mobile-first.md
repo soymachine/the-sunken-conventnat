@@ -1,6 +1,6 @@
 # Versión móvil, pensada desde el móvil
 
-**Estado:** hechas las fases 0 a 4, publicadas en la 0.60.0, y la 5, sin publicar todavía (ver [Estado](#estado)). Falta probarlo en aparatos reales.
+**Estado:** hechas las fases 0 a 4, publicadas en la 0.60.0, y la 5, en la 0.61.0 (ver [Estado](#estado)). Falta probarlo en aparatos reales.
 
 ![Hoy y propuesta](ui/mobile_first.jpg)
 
