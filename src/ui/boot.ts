@@ -8,7 +8,7 @@ const CARD_ART = [...CARDS.map((n) => `/ui/cards/${n}.webp`), '/ui/card.webp', '
 const PORT =
   // The home's painting, in the size the home will show (see home.css).
   matchMedia('(min-width: 2200px), (min-resolution: 1.5dppx) and (min-width: 1300px)').matches ? '/ui/home_bg_full.webp' : '/ui/home_bg.webp';
-const PHONE_PORT = () => (matchMedia('(orientation: landscape)').matches ? '/ui/phone/home_wide.webp' : '/ui/phone/home_tall.webp');
+const PHONE_PORT = () => (matchMedia('(min-width: 700px) and (min-height: 600px)').matches ? '/ui/home_bg.webp' : matchMedia('(orientation: landscape)').matches ? '/ui/phone/home_wide.webp' : '/ui/phone/home_tall.webp');
 
 /** On a phone the port opens as soon as it can be seen; what only a battle needs goes on coming in behind it. */
 export function boot(phone = false): Promise<void> {

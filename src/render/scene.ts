@@ -452,7 +452,7 @@ export class SeaScene {
   private odd = false;
   /** How far the sun's shadows are worked out: over both charts, or the only one in view. */
   private sunReach() {
-    const sc = this.sun.shadow.camera, r = this.phone ? HALF + 4 : N + 3;
+    const sc = this.sun.shadow.camera, r = this.phone && !this.pair ? HALF + 4 : N + 3;
     sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.updateProjectionMatrix();
   }
 
@@ -787,10 +787,16 @@ export class SeaScene {
   }
 
   /** Where the camera looks when it is drawn all the way out: between the charts, or at the only one shown. */
-  private home() { return new THREE.Vector3(0, 0, this.solo ? origin[this.solo].z + HALF : 0); }
+  private home() { return new THREE.Vector3(0, 0, this.solo && !this.pair ? origin[this.solo].z + HALF : 0); }
+  private pair = false;
+  /** The stage is wide enough (a tablet lying down) for the touch table to show both charts, side by side. */
+  get both() { return this.pair; }
+  /** With both charts side by side the view stops at their outer edges: no bare table where squares could be. */
+  private edge(zoom: number) { const f = this.free!(); return Math.max(0, this.extent.x + 1.2 - ((innerWidth - f.left - f.right) / 2) * (zoom / this.cellPx)); }
   private clampTarget() {
     const h = this.home();
-    this.target.x = Math.max(h.x - this.extent.x, Math.min(h.x + this.extent.x, this.target.x));
+    const x = this.pair ? this.edge(this.zoom) : this.extent.x;
+    this.target.x = Math.max(h.x - x, Math.min(h.x + x, this.target.x));
     this.target.z = Math.max(h.z - this.extent.z, Math.min(h.z + this.extent.z, this.target.z));
   }
 
@@ -809,7 +815,7 @@ export class SeaScene {
   /** Draw near a square so it is at least `px` wide on the page; one already near enough only slides into view. */
   approach(c: Cell, px: number) {
     if (this.cine) return;
-    const zoom = Math.min(1, Math.max(0.25, this.cellPx / px)), h = this.home(), at = cellCenter(c);
+    const zoom = Math.min(1, Math.max(0.25, this.cellPx / px)), at = cellCenter(c), h = this.pair ? new THREE.Vector3(origin[c.side].x + HALF, 0, origin[c.side].z + HALF) : this.home();
     const near = Math.abs((this.glide?.tz ?? this.zoom) - zoom) < 0.02, to = near ? (this.glide?.to ?? this.target).clone() : at.clone();
     // Keep the square in the middle part of the view, and the view on the chart.
     const slack = HALF * zoom * 0.62, room = Math.max(0, HALF + 0.7 - HALF * zoom);
@@ -817,6 +823,7 @@ export class SeaScene {
       to[k] = Math.max(at[k] - slack, Math.min(at[k] + slack, to[k]));
       to[k] = Math.max(h[k] - room, Math.min(h[k] + room, to[k]));
     }
+    if (this.pair) { const e = this.edge(zoom); to.x = Math.max(-e, Math.min(e, to.x)); }
     void this.glideTo(to, zoom, near ? 160 : 260);
   }
   private glideTo(to: THREE.Vector3, zoom: number, ms: number): Promise<void> {
@@ -838,7 +845,13 @@ export class SeaScene {
   cellWidth() { return this.cellPx / this.zoom; }
   /** The part of a chart now in view, as fractions of its side. */
   window(side: Side) {
-    const o = origin[side], s = Math.min(1, this.zoom * 1.06), clamp = (v: number) => Math.max(0, Math.min(1 - s, v));
+    const o = origin[side];
+    if (this.pair) {
+      const u = this.cellWidth() * N, f = this.free!(), w = Math.min(1, (innerWidth - f.left - f.right) / u), h = Math.min(1, (innerHeight - f.top - f.bottom) / u);
+      const at = (v: number, k: number) => Math.max(0, Math.min(1 - k, v - k / 2));
+      return { x: at((this.target.x - o.x) / N, w), y: at((this.target.z - o.z) / N, h), w: Math.max(w, h), h: Math.max(w, h) };
+    }
+    const s = Math.min(1, this.zoom * 1.06), clamp = (v: number) => Math.max(0, Math.min(1 - s, v));
     return { x: clamp((this.target.x - o.x) / N - s / 2), y: clamp((this.target.z - o.z) / N - s / 2), w: s, h: s };
   }
   /** Two fingers have been on the glass: the lift that follows is not a tap. */
@@ -875,7 +888,13 @@ export class SeaScene {
     if (this.free) this.window0 = { left: Math.max(0, safe.left - 8), bottom: Math.max(0, safe.bottom - 8), width: w - Math.max(0, safe.left - 8) - Math.max(0, safe.right - 8), height: h - Math.max(0, safe.top - 8) - Math.max(0, safe.bottom - 8) };
     // Keep the charts' band in focus: the free space between the top bar and the helm.
     this.post?.setFocus(1 - (safe.top + (h - safe.bottom)) / 2 / h, (h - safe.top - safe.bottom) / h * 0.42);
-    const layout = this.solo ? APART : (wide || low) && w / h > 1.25 ? ABREAST : STACKED;
+    const sw = w - safe.left - safe.right, sh = h - safe.top - safe.bottom, was = this.pair;
+    this.pair = !!this.solo && sw >= 900 && sw >= sh * 1.7;
+    if (this.pair !== was) {
+      // Twice the ground for the shadows: twice the picture they are drawn on.
+      this.sunReach(); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.sun.shadow.mapSize.setScalar(this.pair ? 2048 : 1024);
+    }
+    const layout = this.pair ? ABREAST : this.solo ? APART : (wide || low) && w / h > 1.25 ? ABREAST : STACKED;
     const changed = layout !== origin || !this.laid;
     this.laid = true;
     origin = layout;
@@ -885,7 +904,7 @@ export class SeaScene {
       this.paperShadows[i].position.set(origin[side].x + HALF + 0.5, -1.185, origin[side].z + HALF + 0.7);
     });
     this.dir.set(0, 1, this.solo ? 0.16 : layout === ABREAST ? 0.7 : 0.95).normalize();
-    this.extent = this.solo ? { x: HALF, z: HALF } : layout === ABREAST ? { x: N + 0.75, z: HALF } : { x: HALF, z: N + 0.5 };
+    this.extent = this.solo && !this.pair ? { x: HALF, z: HALF } : layout === ABREAST ? { x: N + 0.75, z: HALF } : { x: HALF, z: N + 0.5 };
     this.camera.setViewOffset(w, h, (safe.right - safe.left) / 2, (safe.bottom - safe.top) / 2, w, h);
     this.camera.updateProjectionMatrix();
     const zoom = this.zoom, target = this.target.clone();
@@ -957,7 +976,7 @@ export class SeaScene {
     this.pan = null; this.canvas.style.cursor = '';
     this.glide?.done(); this.glide = null;
     // One chart alone is already close: a shorter step in is enough.
-    const zoom = this.solo ? 0.6 : Math.max(0.35, Math.min(this.zoom, 0.42));
+    const zoom = this.pair ? 0.5 : this.solo ? 0.6 : Math.max(0.35, Math.min(this.zoom, 0.42));
     return new Promise((done) => {
       this.cine = { from: this.target.clone(), fromZoom: this.zoom, at: at.clone().setY(0), zoom, t0: this.time, inDur, hold, outDur: 1.1, done };
     });

@@ -28,8 +28,8 @@ export function tableKind(search = location.search, store: Pick<Storage, 'getIte
 }
 /** A screen touched rather than pointed at. */
 export const coarse = () => { try { return matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches; } catch { return false; } };
-/** A phone: touched, and no wider than a hand on its short side (tablets keep the desk). */
-const onPhone = () => coarse() && Math.min(screen.width, screen.height) < 540;
+/** Phones and tablets, which are touched and have no mouse, get the touch table; Settings can lay the desk instead. */
+const onPhone = coarse;
 const chosen = () => { try { return localStorage.getItem('tsc:table'); } catch { return null; } };
 /** Settings: lay the other table from now on, on this device. */
 export function chooseTable(kind: TableKind) {

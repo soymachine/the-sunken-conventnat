@@ -238,6 +238,43 @@ html.mob .shipViewer .side { max-height: 46vh; box-sizing: border-box; padding: 
   html.mob #hud .over .stats { grid-template-columns: repeat(4, 1fr); } html.mob .guide .shot { max-height: 70vh; }
   html.mob .shipViewer .sv { grid-template-columns: 1fr 300px; grid-template-rows: 1fr; } html.mob .shipViewer .side { max-height: 100vh; }
   html.mob .tutBox { max-width: min(374px, calc(48vw - 16px)); }
+  html.mob #hud .mHelm:not([hidden]) { grid-template-columns: minmax(0, 1fr) 72px; column-gap: 8px; } html.mob #hud .mPad { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; } html.mob #hud .mPad button { padding: 4px 0; letter-spacing: -.02em; }
+  /* The hand in rows: the column has the height for it, and every card is seen without sliding. */
+  html.mob #hud .belt { flex-wrap: wrap; align-content: flex-start; gap: 9px 6px; overflow: hidden auto; }
+  html.mob #hud .belt .ocard { width: 64px; height: 89px; touch-action: pan-y; } html.mob #hud .mSay { padding: 0 4px; } html.mob #hud .mSay > * { font-size: 12.5px; }
+}
+
+/* ---------- tablets: the same table with room to spare ---------- */
+html.mob #hud .mOther { display: none; }
+@media (min-width: 700px) and (min-height: 600px) {
+  html.mob #hud .mSay > * { font-size: 16px; }
+  html.mob #hud .mTabs button { font-size: 15px; }
+  html.mob #hud .belt { justify-content: safe center; }
+  html.mob #hud .glass { width: 104px; }
+  html.mob #hud .mPanel:not([hidden]) { width: min(720px, 100%); margin: 0 auto; } html.mob #hud .mHelm:not([hidden]) { width: min(640px, 100%); margin: 0 auto; }
+  html.mob #hud .mCard p { font-size: 17px; } html.mob #hud .mCard h2 { font-size: 17px; }
+  html.mob #hud[data-phase=placement] .placing { width: min(620px, 100%); margin: 0 auto; box-sizing: border-box; }
+  html.mob #hud .mCmd { display: grid; place-items: center; } html.mob #hud .mCmd > .card { max-width: 640px; height: min(780px, 100%); } html.mob #hud .mCmd h2 { text-align: center; }
+  html.mob .guide, html.mob .capSheet { grid-template-rows: none; place-items: center; } html.mob .guide > .card, html.mob .capSheet > .card { max-width: 720px; height: min(900px, 100%); }
+  html.mob #hud .card.left, html.mob #hud .card.right, html.mob #hud .shopPop, html.mob #hud .mSheet, html.mob #hud .menu, html.mob #hud .logPanel, html.mob #hud .compose { max-width: 580px !important; }
+  html.mob #hud .over .card { max-width: 560px; }
+  html.mob #hud .letter { left: 50% !important; right: auto !important; width: 440px; margin-left: -220px; }
+  html.mob #hud .mMap { width: 104px; height: 104px; }
+}
+@media (min-width: 700px) and (min-height: 600px) and (orientation: portrait) {
+  html.mob { --m-top: 62px; --m-strip: 52px; --m-tabs: 54px; --m-hand: 184px; }
+  html.mob #hud .belt { gap: 9px; } html.mob #hud .belt .ocard { width: 92px; height: 132px; } html.mob #hud .ocard .nm { font-size: 14px; }
+  html.mob #hud .mCard .art { width: 92px; height: 124px; }
+}
+/* Lying down, both charts lie side by side as on the desk: the bars share a line, and each tab names the chart over it. */
+@media (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
+  html.mob { --m-top: 56px; --m-hand: 148px; }
+  html.mob #hud { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: var(--m-top) minmax(0, 1fr) auto; }
+  html.mob #hud .mTop { grid-area: 1 / 1; } html.mob #hud .mStrip { grid-area: 1 / 2; height: auto; border-bottom: 2px solid var(--brass); background: linear-gradient(rgba(13, 11, 8, .55), rgba(13, 11, 8, .55)), var(--m-wood); }
+  html.mob #hud .mStage { grid-area: 2 / 1 / 3 / 3; } html.mob #hud .mBottom { grid-area: 3 / 1 / 4 / 3; }
+  html.mob #hud .mOther { display: flex; } html.mob #hud .mFleet[data-side=own] { order: -2; } html.mob #hud .mFleet[data-side=enemy] { order: -1; border-left: 1px solid rgba(176, 141, 60, .3) !important; }
+  html.mob #hud .mTabs { flex-direction: row-reverse; }
+  html.mob #hud .mMap, html.mob #hud .letter { top: calc(var(--m-in-t) + var(--m-top) + 8px) !important; }
 }
 
 /* ---------- the port: sail at once with the last choices; each folds open when it is to be changed ---------- */
@@ -322,4 +359,10 @@ html.mob #lobby.home .homeMenu .version a { display: inline-flex; align-items: c
   html.mob #lobby.home .m4 .hStatus:not(:empty) { padding: 4px 0 0; font-size: 13px; line-height: 1.15; }
   html.mob #lobby.home .logoBox { left: var(--m-in-l); top: 62px; bottom: calc(62px + var(--m-in-b)); height: auto; width: calc(46vw - var(--m-in-l) - var(--m-in-r)); transform: none; }
   html.mob #lobby.home .hFoot { left: var(--m-in-l); right: auto; width: calc(46vw - var(--m-in-l) - var(--m-in-r)); box-sizing: border-box; }
+}
+
+/* A tablet: the dock keeps the width of a page instead of stretching from side to side. */
+@media (min-width: 700px) and (min-height: 600px) {
+  html.mob #lobby.home .dock, html.mob #lobby.home .hFoot { left: 0; right: 0; width: min(560px, calc(100vw - 16px)); margin: 0 auto; box-sizing: border-box; }
+  html.mob #lobby.home .hFoot { padding: 0; }
 }
